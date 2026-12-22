@@ -56,12 +56,12 @@ public sealed record RunState(int Pid, DateTime StartedUtc, int ClashPort, strin
 /// </summary>
 public sealed class TunnelController : IDisposable
 {
-    const string SlotUsername = "access";
+    const string SlotUsername = "nexvpn";
 
     readonly string _singBoxPath;
     readonly string _runDir = Path.Combine(AppPaths.DataDir, "run");
     readonly string _statePath;
-    readonly HttpClient _local = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
+    readonly HttpClient _local = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(4) };
     readonly object _gate = new();
     /// <summary>Held while engines are started, swapped or stopped, so connect, switch, supervisor and disconnect never overlap.</summary>
     readonly SemaphoreSlim _ops = new(1, 1);
@@ -111,7 +111,7 @@ public sealed class TunnelController : IDisposable
     public TunnelController(string singBoxPath)
     {
         _singBoxPath = singBoxPath;
-        _statePath = Path.Combine(_runDir, "state.json");
+        _statePath = Path.Combine(_runDir, "state.bin");
     }
 
     // ---------------- lifecycle ----------------
@@ -121,11 +121,11 @@ public sealed class TunnelController : IDisposable
     {
         var st = LoadState();
         if (st == null) return false;
-        var p = OurEngine(st.Pid);
+        var p = OurEngine(st.Pid, st.StartedUtc);
         if (p == null) { DeleteState(); return false; }
         _proc = p; _state = st; _creds = creds; _wantConnected = true;
         // A missing upstream is restarted by the supervisor (traffic is blocked meanwhile, not leaked).
-        if (st.IsSplit && st.UpstreamPid is int up) _upstream = OurEngine(up);
+        if (st.IsSplit && st.UpstreamPid is int up) _upstream = OurEngine(up, st.UpstreamStartedUtc);
         ResolvedHosts = st.Hosts is { Length: > 0 } h ? Describe(h) : st.Target.Hostnames;
         SetStatus(TunnelStatus.Connected, st.IsSplit
             ? "Reattached to the running tunnel."
@@ -260,7 +260,7 @@ public sealed class TunnelController : IDisposable
     {
         var st = LoadState();
         if (st == null) return false;
-        if (OurEngine(st.Pid) != null) return true;
+        if (OurEngine(st.Pid, st.StartedUtc) != null) return true;
         DeleteState();
         return false;
     }
@@ -269,7 +269,7 @@ public sealed class TunnelController : IDisposable
     {
         var st = LoadState();
         if (st != null)
-            lock (_gate) { _proc = OurEngine(st.Pid); _upstream = st.UpstreamPid is int u ? OurEngine(u) : null; }
+            lock (_gate) { _proc = OurEngine(st.Pid, st.StartedUtc); _upstream = st.UpstreamPid is int u ? OurEngine(u, st.UpstreamStartedUtc) : null; }
         await DisconnectAsync();
     }
 
@@ -365,7 +365,7 @@ public sealed class TunnelController : IDisposable
             LogPath = UpstreamLog(slot),
         });
         var p = await StartEngineAsync($"server-{(char)('a' + slot)}", json, UpstreamLog(slot), apiPort, secret, onStarted, ct);
-        return new StartedEngine(p, apiPort, DateTime.UtcNow);
+        return new StartedEngine(p, apiPort, p.StartTime.ToUniversalTime());
     }
 
     /// <summary>
@@ -388,7 +388,7 @@ public sealed class TunnelController : IDisposable
             ClashApiPort = clashPort,
             ClashApiSecret = st.ClashSecret,
             LogPath = LogPath,
-            AppProcessName = Path.GetFileName(Environment.ProcessPath) ?? "Access.exe",
+            AppProcessPath = Environment.ProcessPath ?? throw new InvalidOperationException("App path is unavailable."),
             // Windscribe's own hosts must resolve to real addresses (pings, server changes), not fake ones.
             // The proxy servers' names come from the network's resolver; the rest of their domains (the API)
             // still resolves through the proxy.
@@ -399,7 +399,7 @@ public sealed class TunnelController : IDisposable
             DirectDnsServer = NetworkDnsServer()?.ToString(),
         });
         var p = await StartEngineAsync("front", json, LogPath, clashPort, st.ClashSecret, x => { lock (_gate) _proc = x; }, ct);
-        _state = st = st with { Pid = p.Id, StartedUtc = DateTime.UtcNow, ClashPort = clashPort, ProbePort = probePort };
+        _state = st = st with { Pid = p.Id, StartedUtc = p.StartTime.ToUniversalTime(), ClashPort = clashPort, ProbePort = probePort };
         SaveState(st);
         // The engine's cache file remembers the last selection; make sure traffic uses the slot meant.
         if (!await SelectSlotAsync(clashPort, st.ClashSecret, st.ActiveSlot, ct))
@@ -408,24 +408,32 @@ public sealed class TunnelController : IDisposable
         await ResetConnectionsOutsideTunnelAsync(new[] { p.Id, upPid ?? p.Id }, ct);
     }
 
-    /// <summary>Writes the config, starts sing-box and waits for its API. The config holds secrets and is deleted once read.</summary>
+    /// <summary>Pass config through stdin, never to disk or the command line.</summary>
     async Task<Process> StartEngineAsync(string name, string json, string logPath, int apiPort, string secret, Action<Process> onStarted, CancellationToken ct)
     {
         Directory.CreateDirectory(_runDir);
-        var cfgPath = Path.Combine(_runDir, name + ".json");
-        File.WriteAllText(cfgPath, json);
+        EngineIntegrity.Verify(_singBoxPath);
         Process? p = null;
         try
         {
             try { File.Delete(logPath); } catch { }
-            var psi = new ProcessStartInfo(_singBoxPath, $"run -c \"{cfgPath}\" -D \"{_runDir}\"")
+            var psi = new ProcessStartInfo(_singBoxPath)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                WorkingDirectory = _runDir,
+                WorkingDirectory = Path.GetDirectoryName(_singBoxPath)!,
+                RedirectStandardInput = true,
+                StandardInputEncoding = new System.Text.UTF8Encoding(false),
             };
+            psi.ArgumentList.Add("run");
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add("stdin");
+            psi.ArgumentList.Add("-D");
+            psi.ArgumentList.Add(_runDir);
             p = Process.Start(psi) ?? throw new InvalidOperationException("sing-box failed to start.");
             onStarted(p);
+            await p.StandardInput.WriteAsync(json.AsMemory(), ct);
+            p.StandardInput.Close();
 
             // Wait for the API to come up (or the process to die).
             var deadline = DateTime.UtcNow.AddSeconds(15);
@@ -442,11 +450,7 @@ public sealed class TunnelController : IDisposable
             await StopAsync(p);
             throw;
         }
-        finally
-        {
-            // sing-box has read the config (or never will), so don't leave the proxy password on disk.
-            try { File.Delete(cfgPath); } catch { }
-        }
+
     }
 
     static async Task StopAsync(Process? p)
@@ -507,7 +511,7 @@ public sealed class TunnelController : IDisposable
             return NetworkInterface.GetAllNetworkInterfaces()
                 .Where(n => n.OperationalStatus == OperationalStatus.Up
                             && n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
-                            && !n.Name.Equals("Access", StringComparison.OrdinalIgnoreCase)
+                            && !n.Name.Equals("NexVPN", StringComparison.OrdinalIgnoreCase)
                             && !n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase))
                 .Select(n => n.GetIPProperties())
                 .Where(ip => ip.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)))
@@ -771,14 +775,16 @@ public sealed class TunnelController : IDisposable
     static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
     /// <summary>The process, if it is still running and is a sing-box.</summary>
-    static Process? OurEngine(int pid)
+    Process? OurEngine(int pid, DateTime? startedUtc)
     {
         try
         {
             var p = Process.GetProcessById(pid);
-            return p.ProcessName.Equals("sing-box", StringComparison.OrdinalIgnoreCase) && !p.HasExited ? p : null;
+            if (!p.HasExited && startedUtc is DateTime expected && p.MainModule?.FileName?.Equals(_singBoxPath, StringComparison.OrdinalIgnoreCase) == true && p.StartTime.ToUniversalTime() == expected) return p;
+            p.Dispose();
+            return null;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return null; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
     }
 
     /// <summary>GET on the front engine's API, or on the current upstream's (falls back to the front for a 1.1 tunnel).</summary>
@@ -822,12 +828,35 @@ public sealed class TunnelController : IDisposable
         return port;
     }
 
+    static readonly byte[] StateEntropy = System.Text.Encoding.UTF8.GetBytes("NexVPN.TunnelState.v1");
     RunState? LoadState()
     {
-        try { return File.Exists(_statePath) ? JsonSerializer.Deserialize<RunState>(File.ReadAllText(_statePath)) : null; }
+        if (!File.Exists(_statePath)) return null;
+        byte[]? plain = null;
+        try
+        {
+            plain = Dpapi.Unprotect(File.ReadAllBytes(_statePath), StateEntropy);
+            return JsonSerializer.Deserialize<RunState>(plain);
+        }
         catch { return null; }
+        finally { if (plain != null) CryptographicOperations.ZeroMemory(plain); }
     }
-    void SaveState(RunState s) => File.WriteAllText(_statePath, JsonSerializer.Serialize(s));
+
+    void SaveState(RunState s)
+    {
+        var plain = JsonSerializer.SerializeToUtf8Bytes(s);
+        var temp = _statePath + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, Dpapi.Protect(plain, StateEntropy));
+            File.Move(temp, _statePath, overwrite: true);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+            try { File.Delete(temp); } catch { }
+        }
+    }
     void DeleteState() { try { File.Delete(_statePath); } catch { } }
 
     public void Dispose()

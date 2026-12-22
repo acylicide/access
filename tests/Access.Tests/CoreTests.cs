@@ -155,8 +155,10 @@ public class SingBoxConfigTests
         var rules = n["route"]!["rules"]!.AsArray();
         Assert.Contains(rules, r => r!["network"]?.GetValue<string>() == "udp" && r["action"]!.GetValue<string>() == "reject");
         // The upstream engines' own connections to Windscribe go direct instead of looping into the tunnel.
-        var engineRule = rules.Single(r => r!["process_path_regex"] != null)!;
-        Assert.Equal("direct", engineRule["outbound"]!.GetValue<string>());
+        var directProcessRules = rules.Where(r => r!["process_path_regex"] != null).ToList();
+        Assert.Equal(2, directProcessRules.Count);
+        Assert.All(directProcessRules, r => Assert.Equal("direct", r!["outbound"]!.GetValue<string>()));
+        Assert.DoesNotContain(rules, r => r!["process_name"] != null);
     }
 
     [Fact]
@@ -186,24 +188,31 @@ public class SingBoxConfigTests
         { "upstream without auth", SingBoxConfig.Build(Opts(2) with { ListenUsername = null, ListenPassword = null, ClashApiPort = 0 }) },
     };
 
+    [Fact]
+    public void Engine_integrity_accepts_official_files_and_rejects_tampered_copy()
+    {
+        var exe = Path.Combine(RepoRoot(), "engine", "sing-box.exe");
+        EngineIntegrity.Verify(exe);
+        var tmp = Path.GetTempFileName();
+        try { Assert.Throws<InvalidOperationException>(() => EngineIntegrity.Verify(tmp)); }
+        finally { File.Delete(tmp); }
+    }
+
     [Theory]
     [MemberData(nameof(Configs))]
     public void Generated_config_passes_singbox_check(string name, string json)
     {
         var exe = Path.Combine(RepoRoot(), "engine", "sing-box.exe");
         Assert.True(File.Exists(exe), "engine/sing-box.exe missing");
-        var path = Path.Combine(Path.GetTempPath(), $"access-cfg-{Guid.NewGuid():N}.json");
-        try
-        {
-            File.WriteAllText(path, json);
-            var p = Process.Start(new ProcessStartInfo(exe, $"check -c \"{path}\"")
-            { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true })!;
-            var err = p.StandardError.ReadToEnd() + p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            Assert.True(p.ExitCode == 0, name + ": " + err);
-            Assert.DoesNotContain("deprecated", err, StringComparison.OrdinalIgnoreCase);
-        }
-        finally { File.Delete(path); }
+        using var p = Process.Start(new ProcessStartInfo(exe, "check -c stdin")
+            { RedirectStandardInput = true, RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true,
+              StandardInputEncoding = new System.Text.UTF8Encoding(false) })!;
+        p.StandardInput.Write(json);
+        p.StandardInput.Close();
+        var err = p.StandardError.ReadToEnd() + p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, name + ": " + err);
+        Assert.DoesNotContain("deprecated", err, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

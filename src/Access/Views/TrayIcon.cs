@@ -4,8 +4,8 @@ using System.Windows.Interop;
 namespace Access.Views;
 
 /// <summary>
-/// The notification-area (tray) icon that keeps Access reachable while its window is hidden.
-/// Click it to open the window; right-click for Open Access / Quit.
+/// The notification-area (tray) icon that keeps NexVPN reachable while its window is hidden.
+/// Click it to open the window; right-click for Open NexVPN / Quit.
 /// Plain Shell_NotifyIcon on a hidden window of its own, so the app doesn't need WinForms.
 /// </summary>
 public sealed class TrayIcon : IDisposable
@@ -33,11 +33,11 @@ public sealed class TrayIcon : IDisposable
     {
         _tip = Clip(tip);
         // A hidden top-level window, not a message-only one: those never get the TaskbarCreated broadcast.
-        _window = new HwndSource(new HwndSourceParameters("Access tray") { WindowStyle = 0, ExtendedWindowStyle = WS_EX_TOOLWINDOW });
+        _window = new HwndSource(new HwndSourceParameters("NexVPN tray") { WindowStyle = 0, ExtendedWindowStyle = WS_EX_TOOLWINDOW });
         _window.AddHook(WndProc);
         _hwnd = _window.Handle;
 
-        // Access runs elevated, and UIPI drops messages from Explorer unless they are allowed. TaskbarCreated
+        // NexVPN runs elevated, and UIPI drops messages from Explorer unless they are allowed. TaskbarCreated
         // is broadcast when Explorer restarts, which also empties the notification area.
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         ChangeWindowMessageFilterEx(_hwnd, _taskbarCreated, MSGFLT_ALLOW, IntPtr.Zero);
@@ -111,7 +111,7 @@ public sealed class TrayIcon : IDisposable
         int cmd;
         try
         {
-            AppendMenu(menu, MF_STRING, CmdOpen, "&Open Access");
+            AppendMenu(menu, MF_STRING, CmdOpen, "&Open NexVPN");
             AppendMenu(menu, MF_SEPARATOR, 0, null);
             AppendMenu(menu, MF_STRING, CmdQuit, "&Quit");
             SetMenuDefaultItem(menu, CmdOpen, 0);

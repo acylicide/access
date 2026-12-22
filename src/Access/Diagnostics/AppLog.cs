@@ -6,7 +6,7 @@ namespace Access.Diagnostics;
 
 /// <summary>
 /// The app's activity log. Kept in memory for the Troubleshoot panel and also appended to
-/// %APPDATA%\Access\access.log, so there is something to look at after a crash or restart.
+/// %APPDATA%\NexVPN\nexvpn.log, so there is something to look at after a crash or restart.
 /// </summary>
 public static class AppLog
 {
@@ -15,7 +15,7 @@ public static class AppLog
     static readonly StringBuilder Buffer = new();
     static Func<string, string> _redact = s => s;
 
-    public static string FilePath { get; } = Path.Combine(AppPaths.DataDir, "access.log");
+    public static string FilePath { get; } = Path.Combine(AppPaths.DataDir, "nexvpn.log");
 
     /// <summary>Raised (on any thread) after a line is added.</summary>
     public static event Action? Changed;

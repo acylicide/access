@@ -1,0 +1,9 @@
+# NexVPN 0.1.0 beta: security and test status
+
+NexVPN is an independent fork of [Access](https://github.com/acylicide/access), at upstream commit b8bc324d83268c4ba70c995ac7d3b4c3381d6326. No upstream Access executable is used.
+
+The beta uses an explicitly allowlisted HTTPS API host set (see [Windscribe's official extension docs](https://github.com/Windscribe/browser-extension-mv3/blob/cfb29151334e38707d7cfffa3b52fc87c8de3f3/docs/api.md) and its documented fallback), refuses redirects, ignores untrusted cached domains, and filters server-list hostnames. The login form accepts an optional one-time code and does not persist it or the account password. Session and tunnel state use Windows DPAPI. Engine configuration goes via standard input, not a plaintext configuration file. The engine ZIP, EXE and DLL hashes are pinned to the official sing-box release; the EXE and DLL are rechecked before launch. The installer uses Program Files, not a user-writable installation directory.
+
+**Experimental: not a security certification.** The app requires administrator access and is unsigned. Do not ignore Windows warnings or disable security software. A valid checksum establishes artifact identity, not safety. The existing tunnel is TCP-only; the current implementation can fail open if the front engine crashes, and actual Windows traffic capture, DNS behavior, login, and tunnel operation still need physical testing. Do not rely on this beta for sensitive traffic or a fail-closed kill switch. Local administrator or same-account malware can access data available to that user, despite encryption. Logs can still contain network metadata. Never share credentials or unredacted logs.
+
+Recommended first test: credential-free install/launch in an isolated Windows VM, verify the artifact checksums and publisher status, then use a disposable test account. Main-account use is not verified. Do not run alongside Access or other VPN clients.

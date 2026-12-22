@@ -47,8 +47,8 @@ public sealed record FrontOptions
     public int ClashApiPort { get; init; }
     public string? ClashApiSecret { get; init; }
     public string? LogPath { get; init; }
-    public string AppProcessName { get; init; } = "Access.exe";
-    public string TunInterfaceName { get; init; } = "Access";
+    public string AppProcessPath { get; init; } = @"C:\Program Files\NexVPN\NexVPN.exe";
+    public string TunInterfaceName { get; init; } = "NexVPN";
     /// <summary>Domains (and their subdomains) that get real DNS answers through the proxy instead of fake addresses.</summary>
     public IReadOnlyList<string> RealDnsDomains { get; init; } = Array.Empty<string>();
     /// <summary>
@@ -291,7 +291,7 @@ public static class SingBoxConfig
                     new JsonObject { ["port"] = 53, ["action"] = "hijack-dns" },
                     new JsonObject { ["inbound"] = new JsonArray("probe-in"), ["action"] = "route", ["outbound"] = ProxyTag },
                     // The app's own API calls and latency probes go direct (as in the extension's PAC).
-                    new JsonObject { ["process_name"] = new JsonArray(o.AppProcessName), ["action"] = "route", ["outbound"] = DirectTag },
+                    new JsonObject { ["process_path_regex"] = new JsonArray(ExactPathRegex(o.AppProcessPath)), ["action"] = "route", ["outbound"] = DirectTag },
                     // The upstream engines' own connections to the Windscribe servers.
                     new JsonObject { ["process_path_regex"] = new JsonArray(ExactPathRegex(o.EnginePath)), ["action"] = "route", ["outbound"] = DirectTag },
                     new JsonObject { ["ip_is_private"] = true, ["action"] = "route", ["outbound"] = DirectTag },
@@ -323,7 +323,7 @@ public static class SingBoxConfig
 
     static JsonObject Log(string? path)
     {
-        var log = new JsonObject { ["level"] = "info", ["timestamp"] = true };
+        var log = new JsonObject { ["level"] = "warn", ["timestamp"] = true };
         if (!string.IsNullOrEmpty(path)) log["output"] = path;
         return log;
     }

@@ -52,12 +52,19 @@ public partial class SignInView : UserControl
 
     void PassBox_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) DoSignIn(); }
 
+    void TwoFactorBox_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) DoSignIn(); }
+
+    void TwoFactorBox_PasswordChanged(object sender, RoutedEventArgs e) =>
+        TwoFactorHint.Visibility = TwoFactorBox.Password.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
     void DoSignIn()
     {
         // The password is never bound: it goes straight to the command and the box is cleared.
-        var pw = PassBox.Password;
+        var credentials = (Password: PassBox.Password, TwoFactor: TwoFactorBox.Password.Trim());
+        if (Vm is not { } vm || !vm.SignInCommand.CanExecute(credentials)) return;
         PassBox.Clear();
-        if (Vm is { } vm && vm.SignInCommand.CanExecute(pw)) vm.SignInCommand.Execute(pw);
+        TwoFactorBox.Clear();
+        vm.SignInCommand.Execute(credentials);
     }
 
     void PassBox_PasswordChanged(object sender, RoutedEventArgs e) =>

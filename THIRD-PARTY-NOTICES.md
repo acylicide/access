@@ -2,7 +2,7 @@
 
 ## sing-box
 
-Access runs [sing-box](https://github.com/SagerNet/sing-box) as a separate process
+NexVPN runs [sing-box](https://github.com/SagerNet/sing-box) as a separate process
 to create the TUN adapter and route traffic.
 
 - Version: 1.14.4
@@ -13,15 +13,15 @@ to create the TUN adapter and route traffic.
 - Copyright (C) 2022 nekohasekai
 
 The sing-box binary (`engine/sing-box.exe`) is **not** stored in this repository, but the release zip
-includes it. To build Access, download the official Windows amd64 release of sing-box 1.14.4 from
-<https://github.com/SagerNet/sing-box/releases> and copy `sing-box.exe` into `engine/`.
+includes it. To build NexVPN, download the official Windows amd64 release of sing-box 1.14.4 from
+<https://github.com/SagerNet/sing-box/releases> and copy `sing-box.exe` and `libcronet.dll` into `engine/`.
 Verify the download against the checksum published with the release.
 
-If you distribute a build of Access that includes this binary, you must also provide the
+If you distribute a build of NexVPN that includes this binary, you must also provide the
 corresponding sing-box source (the link above satisfies this when the version matches) and
-keep `engine/LICENSE` with the binary. Access copies it as `engine/LICENSE.sing-box.txt`.
+keep `engine/LICENSE` with the binary. NexVPN copies it as `engine/LICENSE.sing-box.txt`.
 
-Access is an independent project. It is not affiliated with or endorsed by sing-box or Windscribe.
+NexVPN is an independent project. It is not affiliated with or endorsed by sing-box or Windscribe.
 
 ## Geist fonts
 
@@ -40,6 +40,6 @@ of arms are reduced to simple shapes. National flags themselves are in the publi
 
 ## Windscribe
 
-Access talks to Windscribe's private client API the same way Windscribe's browser extension does,
+NexVPN talks to Windscribe's private client API the same way Windscribe's browser extension does,
 using your own Windscribe account. It is unofficial, can break if Windscribe changes that API, and
 may be restricted by Windscribe's terms of service. Windscribe is a trademark of its owner.

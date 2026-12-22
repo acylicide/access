@@ -97,7 +97,7 @@ public static class ServerListParser
                         foreach (var h in ha.OfType<JsonObject>())
                         {
                             var hn = h["hostname"]?.ToString();
-                            if (!string.IsNullOrWhiteSpace(hn)) hosts.Add(new ProxyHost(hn, Json.Int(h["weight"]) ?? 1));
+                            if (!string.IsNullOrWhiteSpace(hn) && WindscribeApi.IsTrustedProxyHost(hn)) hosts.Add(new ProxyHost(hn, Json.Int(h["weight"]) ?? 1));
                         }
                     if (hosts.Count == 0) continue; // empty / offline data center
                     dcs.Add(new DataCenter(

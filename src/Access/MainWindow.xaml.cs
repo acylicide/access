@@ -1,4 +1,4 @@
-﻿using System.Collections.Specialized;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -96,7 +96,7 @@ public partial class MainWindow : Window
     internal void OpenInfoForPreview() => OpenInfo();
 #endif
 
-    string TrayToolTip() => $"Access — {_vm.StatusTitle}";
+    string TrayToolTip() => $"NexVPN — {_vm.StatusTitle}";
 
     // ===================== card: shape, shadow, hairline =====================
 
@@ -468,7 +468,7 @@ public partial class MainWindow : Window
     void UpdateToast()
     {
         var text = _vm.Banner.Length > 0 ? _vm.Banner
-            : _vm.EdgeWarning ? "Edge is double-proxying. Turn off the Windscribe extension in Edge while Access is connected." : "";
+            : _vm.EdgeWarning ? "Edge is double-proxying. Turn off the Windscribe extension in Edge while NexVPN is connected." : "";
         _toastTimer.Stop();
         if (text.Length == 0) { _toast.AnimateTo(0); return; }
 
@@ -567,7 +567,7 @@ public partial class MainWindow : Window
         Activate();
     }
 
-    /// <summary>Exits Access (tray menu → Quit). While connected, first asks what to do with the tunnel.</summary>
+    /// <summary>Exits NexVPN (tray menu → Quit). While connected, first asks what to do with the tunnel.</summary>
     async void Quit()
     {
         if (_askingToQuit || _quitting) return;
@@ -576,8 +576,8 @@ public partial class MainWindow : Window
             _askingToQuit = true;
             ShowFromTray();   // ask with the window in view, not from a hidden one
             var r = MessageBox.Show(this,
-                "Access is connected.\n\nYes — Disconnect and quit (normal internet restored).\nNo — Quit but keep the tunnel running (reopen Access to disconnect).",
-                "Quit Access", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+                "NexVPN is connected.\n\nYes — Disconnect and quit (normal internet restored).\nNo — Quit but keep the tunnel running (reopen NexVPN to disconnect).",
+                "Quit NexVPN", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
             if (r == MessageBoxResult.Cancel) { _askingToQuit = false; return; }
             if (r == MessageBoxResult.Yes)
             {
@@ -594,7 +594,7 @@ public partial class MainWindow : Window
         // Quit already asked what to do with the tunnel, and sign-out or shutdown must never be held up.
         if (_quitting || App.IsSessionEnding) { _vm.Dispose(); return; }
         e.Cancel = true;
-        // The close button (and Alt+F4) only hides the window: Access keeps running, and keeps supervising
+        // The close button (and Alt+F4) only hides the window: NexVPN keeps running, and keeps supervising
         // the tunnel, from its tray icon. If the icon couldn't be added there'd be no way back, so quit then.
         if (_tray.IsShown) Hide();
         else Dispatcher.InvokeAsync(Quit);

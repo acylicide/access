@@ -1,0 +1,63 @@
+name: NexVPN Windows beta
+on:
+  push:
+    branches: [main, beta/windows-bootstrap]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Fetch and verify official tunnel engine
+        shell: pwsh
+        run: ./installer/fetch-engine.ps1
+      - name: Tests (no user credentials)
+        shell: pwsh
+        run: dotnet test tests/Access.Tests/Access.Tests.csproj -c Release
+      - name: Publish self-contained Windows app
+        shell: pwsh
+        run: |
+          dotnet publish src/Access/Access.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o dist
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+          foreach ($file in @('NexVPN.exe','engine/sing-box.exe','engine/libcronet.dll','engine/LICENSE.sing-box.txt')) {
+            if (!(Test-Path "dist/$file")) { throw "Missing $file" }
+          }
+          Copy-Item README.md,THIRD-PARTY-NOTICES.md,LICENSE -Destination dist
+          Copy-Item docs/SECURITY.md dist
+          Copy-Item src/Access/Assets/Fonts/OFL.txt dist/LICENSE.Geist-fonts.txt
+          "Source commit: $env:GITHUB_SHA" | Set-Content dist/BUILD.txt
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (!(Test-Path $iscc)) { throw 'Inno Setup not found on runner' }
+          & $iscc installer/NexVPN.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compile failed' }
+          $setup = Get-ChildItem artifacts/*-setup.exe | Select-Object -First 1
+          if (!$setup) { throw 'Installer missing' }
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer test failed: $($p.ExitCode)" }
+          $installed = Join-Path $env:ProgramFiles 'NexVPN'
+          foreach ($file in @('NexVPN.exe','engine/sing-box.exe','engine/libcronet.dll')) {
+            if ((Get-FileHash "$installed/$file").Hash -ne (Get-FileHash "dist/$file").Hash) { throw "Installed $file differs" }
+          }
+          $uninstall = Start-Process "$installed/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw 'Uninstall test failed' }
+          if (Test-Path "$installed/NexVPN.exe") { throw 'Uninstall left the executable' }
+          Compress-Archive -Path dist/* -DestinationPath artifacts/NexVPN-0.1.0-beta.1-win-x64-portable.zip
+          Get-ChildItem artifacts -File | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content artifacts/SHA256SUMS.txt
+          Copy-Item dist/BUILD.txt artifacts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: NexVPN-windows-beta
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14

@@ -10,15 +10,17 @@ namespace Access.Core.Windscribe;
 /// <summary>
 /// Client for the Windscribe API, mirroring what the Windscribe browser extension (v4.3.x) does:
 /// api.{domain}/... for account calls, assets.{domain}/... for the server list, with domain
-/// fallback windscribe.com → totallyacdn.com → TXT record of dynamic-api-host.windscribe.com.
+/// fallback only across explicitly trusted Windscribe domains (see official extension docs).
 /// All calls bypass any system proxy (and are routed direct by the tunnel's process rule).
 /// </summary>
 public sealed class WindscribeApi : IDisposable
 {
     public const string ClientAuthSalt = "952b4412f002315aa50751032fcaab03";
     public const string SecureTokenSalt = "if_you_copy_this_you_might_die_a_painful_death";
-    static readonly string[] StaticDomains = { "windscribe.com", "totallyacdn.com" };
-    const string DynamicHostRecord = "dynamic-api-host.windscribe.com";
+    static readonly string[] StaticDomains = { "windscribe.com", "totallyacdn.com", "deepstateplatypus.com" };
+
+    public static bool IsTrustedProxyHost(string host) => Uri.CheckHostName(host) == UriHostNameType.Dns &&
+        StaticDomains.Any(d => host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase));
 
     readonly HttpClient _http;
     readonly Func<long> _clock;
@@ -30,11 +32,12 @@ public sealed class WindscribeApi : IDisposable
     public WindscribeApi(HttpMessageHandler? handler = null, Func<long>? unixClock = null, string? domainCachePath = null)
     {
         _domainCachePath = domainCachePath;
-        try { if (domainCachePath != null && File.Exists(domainCachePath)) _workingDomain = File.ReadAllText(domainCachePath).Trim() is { Length: > 0 } d ? d : null; }
+        try { if (domainCachePath != null && File.Exists(domainCachePath)) _workingDomain = StaticDomains.FirstOrDefault(d => string.Equals(d, File.ReadAllText(domainCachePath).Trim(), StringComparison.OrdinalIgnoreCase)); }
         catch (IOException) { }
         handler ??= new SocketsHttpHandler
         {
             UseProxy = false,
+            AllowAutoRedirect = false,
             ConnectTimeout = TimeSpan.FromSeconds(6),
             AutomaticDecompression = DecompressionMethods.All,
         };
@@ -147,16 +150,7 @@ public sealed class WindscribeApi : IDisposable
             catch (WindscribeApiException) { throw; } // the API answered: don't retry elsewhere
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !ct.IsCancellationRequested) { last = ex; }
         }
-        try
-        {
-            var dyn = await ResolveDynamicDomainAsync(ct);
-            if (dyn != null && !candidates.Contains(dyn))
-                return await SendOnceAsync(dyn, method, pathFactory, body, bearer, assets, ct);
-        }
-        catch (WindscribeApiException) { throw; }
-        catch (Exception ex) when (!ct.IsCancellationRequested) { last = ex; }
-
-        throw new WindscribeApiException("Can't reach the Windscribe API (all domains failed): " + last?.Message, inner: last);
+        throw new WindscribeApiException("Can't reach the Windscribe API (all trusted domains failed).", inner: last);
     }
 
     async Task<JsonNode?> SendOnceAsync(string domain, HttpMethod method, Func<long, string> pathFactory, JsonNode? body,
@@ -170,6 +164,8 @@ public sealed class WindscribeApi : IDisposable
             req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "text/plain");
 
         using var resp = await _http.SendAsync(req, ct);
+        if ((int)resp.StatusCode is >= 300 and < 400)
+            throw new WindscribeApiException("Unexpected API redirect refused.");
         var text = await resp.Content.ReadAsStringAsync(ct);
         JsonNode? json;
         try { json = JsonNode.Parse(text); }
@@ -177,9 +173,8 @@ public sealed class WindscribeApi : IDisposable
 
         if (json is JsonObject o && o.TryGetPropertyValue("errorCode", out var code) && code != null)
         {
-            var msg = o["errorMessage"]?.GetValue<string>() ?? "Unknown error";
-            var desc = o["errorDescription"]?.ToString();
-            throw new WindscribeApiException(msg, code.ToString(), desc);
+            var errorCode = int.TryParse(code.ToString(), out var number) ? number.ToString() : "unknown";
+            throw new WindscribeApiException($"Windscribe API rejected the request (code {errorCode}). Check your credentials, two-factor code, and account status.", errorCode);
         }
         if (_workingDomain != domain)
         {
@@ -190,16 +185,6 @@ public sealed class WindscribeApi : IDisposable
         if (json is JsonObject ok && ok.TryGetPropertyValue("data", out var data)) return data;
         if (!resp.IsSuccessStatusCode) throw new WindscribeApiException($"HTTP {(int)resp.StatusCode} from {host}");
         return json;
-    }
-
-    async Task<string?> ResolveDynamicDomainAsync(CancellationToken ct)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Get, $"https://1.1.1.1/dns-query?name={DynamicHostRecord}&type=TXT");
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/dns-json"));
-        using var resp = await _http.SendAsync(req, ct);
-        var json = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
-        var txt = json?["Answer"]?[0]?["data"]?.GetValue<string>();
-        return string.IsNullOrEmpty(txt) ? null : txt.Trim('"');
     }
 
     public void Dispose() => _http.Dispose();

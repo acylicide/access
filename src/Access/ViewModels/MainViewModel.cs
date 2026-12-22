@@ -23,7 +23,7 @@ public sealed class MainViewModel : Observable, IDisposable
     StoredSecrets? _stored;
     SessionInfo? _session;
     // Held in memory only while a captcha is being solved; never written anywhere.
-    (string User, string Pass, string? Token)? _pendingLogin;
+    (string User, string Pass, string? Token, string? TwoFactor)? _pendingLogin;
 
     // ---------- bindable state ----------
     bool _signedIn, _busy, _edgeWarning, _showLog, _bannerIsError, _noMatches, _resettingNetwork;
@@ -127,7 +127,7 @@ public sealed class MainViewModel : Observable, IDisposable
     public string DiagnosticsText { get => _diagnosticsText; private set => Set(ref _diagnosticsText, value); }
     /// <summary>Most recent error the user should know about (shown in diagnostics).</summary>
     public string LastError { get => _lastError; set => Set(ref _lastError, value); }
-    public string VersionText => "Access " + App.Version;
+    public string VersionText => "NexVPN " + App.Version;
     public bool NoMatches { get => _noMatches; private set => Set(ref _noMatches, value); }
 
     public string Filter
@@ -248,7 +248,7 @@ public sealed class MainViewModel : Observable, IDisposable
         if (ReadSettings().TryGetValue("sortMode", out var sort) && Enum.IsDefined(typeof(ServerSortMode), sort))
             _sortMode = (ServerSortMode)sort;
 
-        SignInCommand = new RelayCommand(p => SignInAsync(p as string ?? ""), _ => !Busy);
+        SignInCommand = new RelayCommand(p => p is ValueTuple<string, string> input ? SignInAsync(input.Item1, input.Item2) : Task.CompletedTask, _ => !Busy);
         ToggleConnectCommand = new RelayCommand(_ => ToggleConnectAsync(), _ => SignedIn && (IsActive || Selected != null) && Status != TunnelStatus.Disconnecting);
         SwitchCommand = new RelayCommand(_ => SwitchAsync(), _ => SignedIn && ShowSwitch && Status is TunnelStatus.Connected or TunnelStatus.Reconnecting);
         RefreshPingsCommand = new RelayCommand(_ => MeasurePingsAsync());
@@ -266,14 +266,14 @@ public sealed class MainViewModel : Observable, IDisposable
 
     public async Task InitializeAsync()
     {
-        AppendLog($"Access {App.Version} started (admin: {IsAdmin()}, Windows {Environment.OSVersion.Version}, engine {(File.Exists(_tunnel.EnginePath) ? "found" : "MISSING")}).");
+        AppendLog($"NexVPN {App.Version} started (admin: {IsAdmin()}, Windows {Environment.OSVersion.Version}, engine {(File.Exists(_tunnel.EnginePath) ? "found" : "MISSING")}).");
         _stored = _secrets.Load();
         if (_stored == null)
         {
             // A tunnel may still be running from before (e.g. secrets cleared). Don't leave the user stuck.
             if (_tunnel.HasOrphanedEngine() && MessageBox.Show(
                     "A tunnel from an earlier session is still running, so traffic is still going through Windscribe (or blocked).\n\nStop it now and restore your normal connection?",
-                    "Access", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    "NexVPN", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 await _tunnel.StopOrphanedEngineAsync();
             return;
         }
@@ -317,7 +317,7 @@ public sealed class MainViewModel : Observable, IDisposable
 
     // ---------- sign in ----------
 
-    async Task SignInAsync(string password)
+    async Task SignInAsync(string password, string? twoFactor)
     {
         SignInError = "";
         if (string.IsNullOrWhiteSpace(Username) || password.Length == 0) { SignInError = "Enter your Windscribe username and password."; return; }
@@ -327,13 +327,13 @@ public sealed class MainViewModel : Observable, IDisposable
             var tok = await _api.RequestAuthTokenAsync(Username.Trim(), password);
             if (tok.Captcha != null)
             {
-                _pendingLogin = (Username.Trim(), password, tok.Token);
+                _pendingLogin = (Username.Trim(), password, tok.Token, twoFactor);
                 Captcha = tok.Captcha; // the window shows the puzzle; the user drags it
                 return;              // stays Busy until the captcha is submitted or cancelled
             }
-            await FinishSignInAsync(Username.Trim(), password, tok.Token, null, null);
+            await FinishSignInAsync(Username.Trim(), password, tok.Token, null, null, twoFactor);
         }
-        catch (Exception ex) { SignInError = ex.Message; AppendLog("Sign-in failed: " + ex.Message); Busy = false; }
+        catch (Exception ex) { SignInError = ex is WindscribeApiException ? ex.Message : "Sign-in failed. Check your connection and try again."; AppendLog("Sign-in failed."); Busy = false; }
     }
 
     /// <summary>Called by the captcha control when the user releases the slider.</summary>
@@ -341,23 +341,23 @@ public sealed class MainViewModel : Observable, IDisposable
     {
         if (_pendingLogin is not { } p) return;
         Captcha = null;
-        try { await FinishSignInAsync(p.User, p.Pass, p.Token, solution, trail); }
-        catch (Exception ex) { SignInError = ex.Message + " — try again."; AppendLog("Sign-in (puzzle) failed: " + ex.Message); Busy = false; }
+        try { await FinishSignInAsync(p.User, p.Pass, p.Token, solution, trail, p.TwoFactor); }
+        catch (Exception ex) { SignInError = ex is WindscribeApiException ? ex.Message : "Sign-in failed. Try again."; AppendLog("Sign-in (puzzle) failed."); Busy = false; }
         finally { _pendingLogin = null; }
     }
 
-    async Task FinishSignInAsync(string user, string pass, string? token, int? solution, CaptchaTrail? trail)
+    async Task FinishSignInAsync(string user, string pass, string? token, int? solution, CaptchaTrail? trail, string? twoFactor)
     {
         try
         {
-            var session = await _api.CreateSessionAsync(user, pass, token, solution, trail);
+            var session = await _api.CreateSessionAsync(user, pass, token, solution, trail, twoFactor);
             if (string.IsNullOrEmpty(session.SessionAuthHash)) throw new WindscribeApiException("Sign-in returned no session.");
             var creds = await _api.GetServerCredentialsAsync(session.SessionAuthHash);
             _stored = new StoredSecrets(session.Username.Length > 0 ? session.Username : user, session.SessionAuthHash, creds.Username, creds.Password);
             _secrets.Save(_stored);
             _session = session;
             SignedIn = true;
-            AppendLog($"Signed in as {_stored.Username}.");
+            AppendLog("Signed in.");
             await LoadAccountAsync();
         }
         finally { Busy = false; }
@@ -629,6 +629,7 @@ public sealed class MainViewModel : Observable, IDisposable
             if (!File.Exists(_tunnel.EnginePath)) _engineVersion = "not found";
             else
             {
+                EngineIntegrity.Verify(_tunnel.EnginePath);
                 var psi = new ProcessStartInfo(_tunnel.EnginePath, "version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
                 using var p = Process.Start(psi)!;
                 var output = await p.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -645,7 +646,7 @@ public sealed class MainViewModel : Observable, IDisposable
         static string Local(DateTime? utc) => utc is { } u ? u.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "—";
         var t = _tunnel;
         var sb = new StringBuilder();
-        sb.AppendLine("== Access diagnostics ==");
+        sb.AppendLine("== NexVPN diagnostics ==");
         sb.AppendLine($"Generated:         {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine($"App version:       {App.Version}");
         sb.AppendLine($"Windows:           {Environment.OSVersion.VersionString} ({(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")})");
@@ -665,7 +666,7 @@ public sealed class MainViewModel : Observable, IDisposable
         sb.AppendLine($"Local ports:       API {t.ApiPort?.ToString() ?? "—"}, probe {t.ProbePort?.ToString() ?? "—"}");
         sb.AppendLine($"Server engine:     {(t.UpstreamPid is { } up ? $"PID {up}, port {t.UpstreamPort}, started {Local(t.UpstreamStartedUtc)}" : "— (not running)")}");
         sb.AppendLine($"Restarts:          {t.EngineRestarts}");
-        sb.AppendLine($"Windscribe app:    {(Process.GetProcessesByName("Windscribe").Length > 0 ? "RUNNING (conflicts with Access)" : "not running")}");
+        sb.AppendLine($"Windscribe app:    {(Process.GetProcessesByName("Windscribe").Length > 0 ? "RUNNING (conflicts with NexVPN)" : "not running")}");
         sb.AppendLine();
         sb.AppendLine("-- Tunnel --");
         sb.AppendLine($"Status:            {Status} — {StatusText}");
