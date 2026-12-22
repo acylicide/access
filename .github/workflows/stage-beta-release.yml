@@ -1,0 +1,52 @@
+name: Stage reviewed Windows beta in Releases
+on:
+  push:
+    branches: [beta/windows-bootstrap]
+    paths: [.github/workflows/stage-beta-release.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    if: github.repository == 'sanyzrn/NexVPN'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: sanyzrn/NexVPN
+      SOURCE_COMMIT: b8f590eaa0d3566eab8d2ec70c9247b41b1737dc
+      TAG: v0.1.0-beta.1
+    steps:
+      - name: Verify the exact successful build and download its artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/$GH_REPO/actions/runs/51026537450 | jq -e --arg sha "$SOURCE_COMMIT" '.conclusion == "success" and .head_sha == $sha and .head_branch == "beta/windows-bootstrap"'
+          gh api repos/$GH_REPO/actions/artifacts/17534235227 | jq -e --arg sha "$SOURCE_COMMIT" '.expired == false and .workflow_run.head_sha == $sha and .workflow_run.id == 51026537450'
+          gh api repos/$GH_REPO/actions/artifacts/17534235227/zip > beta.zip
+          echo "c46aa72ce85d0b5b2328a2e9794e4909a3e997589aa01ebaefe02245b7dbcf9b  beta.zip" | sha256sum -c -
+          mkdir assets
+          unzip -q beta.zip -d assets
+          grep -F "$SOURCE_COMMIT" assets/BUILD.txt
+          cd assets
+          tr -d '\r' < SHA256SUMS.txt | sha256sum -c -
+          test -f NexVPN-0.1.0-beta.1-win-x64-setup.exe
+          test -f NexVPN-0.1.0-beta.1-win-x64-portable.zip
+      - name: Create draft prerelease with verified files
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it."
+            exit 1
+          fi
+          cat > notes.md <<'NOTES'
+          First experimental Windows x64 build of NexVPN, an independent GPLv3 fork of Access.
+          Built from commit b8f590eaa0d3566eab8d2ec70c9247b41b1737dc.
+          CI: 45 passing tests; installer installation and removal verified; official sing-box hashes verified.
+          This unsigned beta is not a security certification. Login and VPN traffic in real Windows are not yet verified.
+          The tunnel can fail open if the front engine crashes. Test in isolation, initially without personal credentials.
+          See SECURITY.md bundled with the package.
+          NOTES
+          gh release create "$TAG" --repo "$GH_REPO" --draft --prerelease --target "$SOURCE_COMMIT" --title "NexVPN 0.1.0 Beta 1" --notes-file notes.md assets/NexVPN-0.1.0-beta.1-win-x64-setup.exe assets/NexVPN-0.1.0-beta.1-win-x64-portable.zip assets/SHA256SUMS.txt assets/BUILD.txt
+          gh release view "$TAG" --repo "$GH_REPO" --json isDraft,isPrerelease,targetCommitish,assets,url | jq -e --arg sha "$SOURCE_COMMIT" '.isDraft and .isPrerelease and .targetCommitish == $sha and (.assets | length) == 4'
