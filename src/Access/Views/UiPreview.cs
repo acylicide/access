@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Access.Core.Localization;
 using Access.Core.Tunnel;
 using Access.Core.Windscribe;
 using Access.ViewModels;
@@ -13,18 +14,18 @@ using Access.ViewModels;
 namespace Access.Views;
 
 /// <summary>
-/// Debug builds only: `Access.exe --ui-preview <folder>` opens the window off-screen with sample data
+/// Debug builds only: `Access.exe --ui-preview <folder> [English|Chinese|Persian [Light|Dark]]` opens the window off-screen with sample data
 /// (no tray icon, no stored session, no tunnel) and saves screenshots of every screen, in the light and the
 /// dark theme, at 100% and 150% scale. Springs are snapped to rest first, so nothing is caught mid-motion.
 /// Also writes fonts.png: Geist at each weight the UI uses, to check they are the real cuts.
 /// </summary>
 static class UiPreview
 {
-    public static void Run(string folder)
+    public static void Run(string folder, ThemeMode[] themes)
     {
         Directory.CreateDirectory(folder);
         WriteFontCheck(Path.Combine(folder, "fonts.png"));
-        foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
+        foreach (var mode in themes)
         {
             ThemeManager.SetMode(mode);
             Shoot(folder, mode == ThemeMode.Light ? "light" : "dark");
@@ -50,9 +51,7 @@ static class UiPreview
         vm.Username = "demo-user";
         vm.SignedIn = true;
         FillSamples(vm);
-        var poland = vm.Locations.First(l => l.CountryCode == "pl");
-        vm.Selected = poland.DataCenters[0];
-        vm.StatusText = "Pick a server and connect to send every app on this PC through Windscribe.";
+        vm.Selected = City(vm, "pl", "Warsaw");
         Snap("2-main");
 
         // The picker, open on countries, then on Poland's cities.
@@ -67,6 +66,15 @@ static class UiPreview
         picker.HoverForPreview(1);
         Snap("3-countries-hover");
         picker.HoverForPreview(0);
+        // The other two orders: by ping (turns to the fastest) and Windscribe's own (stays on that row).
+        vm.SortMode = ServerSortMode.Ping;
+        Snap("3-countries-by-ping");
+        vm.SortMode = ServerSortMode.Default;
+        Snap("3-countries-windscribe");
+        vm.SortMode = ServerSortMode.NameAscending;
+        window.Back();
+        picker.OpenRequestedForPreview();
+        picker.SnapTo(1, 0);
         picker.ConfirmForPreview();
         picker.SnapTo(1, 0.5);
         Snap("4-cities-halfway");
@@ -75,7 +83,7 @@ static class UiPreview
         picker.SnapTo(0, 0);
 
         // Long names next to the ping column: Windscribe's longest countries and nicknamed cities.
-        vm.Selected = vm.Locations.First(l => l.CountryCode == "us").DataCenters[2];
+        vm.Selected = City(vm, "us", "Los Angeles – Lake Balboa");
         picker.OpenRequestedForPreview();
         picker.SnapTo(1, 0);
         Snap("9-long-countries");
@@ -84,24 +92,24 @@ static class UiPreview
         Snap("9-long-cities");
         picker.SnapTo(0, 0);
         Snap("9-long-pill");
-        vm.Selected = poland.DataCenters[0];
+        vm.Selected = City(vm, "pl", "Warsaw");
 
         vm.Status = TunnelStatus.Connected;
-        vm.ExitText = "Public IP 203.0.113.42  ·  Warsaw, PL";
+        vm.ExitNote = $"Public IP {"203.0.113.42"}  ·  {"Warsaw, PL"}";
         vm.UseSelectedAsActiveForPreview();   // Warsaw: no Switch until another server is picked
         vm.DownRate = "1.2 MB/s"; vm.UpRate = "96 KB/s";
         vm.SessionDown = "84 MB"; vm.SessionUp = "6 MB";
         Snap("5-connected");
 
-        vm.Selected = vm.Locations.First(l => l.CountryCode == "nl").DataCenters[0];   // offers Switch
-        vm.Banner = "Couldn't switch servers: the new server didn't answer. You're still on Warsaw.";
+        vm.Selected = City(vm, "nl", "Amsterdam");   // offers Switch
+        vm.Banner = Loc.F($"Couldn't switch servers: {new LocalizedException($"The tunnel engine didn't take the new server, so Access stayed on {new PlaceName("Poland", "Warsaw")}.")}");
         vm.BannerIsError = true;
         Snap("6-switch-and-notice");
         vm.Banner = "";
 
-        vm.PlanText = "Free";
-        vm.UsageText = "4.21 GB of 10 GB";
-        vm.UsageDetail = "5.79 GB left this month";
+        vm.PlanText = Loc.T("Free");
+        vm.UsageText = Loc.F($"{"4.21 GB"} of {"10 GB"}");
+        vm.UsageDetail = Loc.F($"{"5.79 GB"} left this month");
         vm.UsageFraction = 0.421;
         window.OpenInfoForPreview();
         Snap("7-account");
@@ -110,8 +118,26 @@ static class UiPreview
         vm.ShowLog = true;
         Snap("8-troubleshoot");
 
+        vm.ShowLog = false;
+
+        // The language changed while the window is open, there and back.
+        var language = Loc.Current;
+        Loc.SetLanguage(language == AppLanguage.Persian ? AppLanguage.Chinese : AppLanguage.Persian);
+        Snap("10-other-language");
+        Loc.SetLanguage(language);
+        Snap("10-language-back");
+
+        // Just after a theme change: the old look, in a picture that must sit exactly over the card.
+        ThemeManager.Toggle();
+        window.UpdateLayout();
+        CaptureNow(window, Path.Combine(folder, $"{theme}-11-theme-crossfade.png"));
+        ThemeManager.Toggle();
+
         window.Hide();   // closing the first window would end the app
     }
+
+    static DataCenterItem City(MainViewModel vm, string country, string city) =>
+        vm.Locations.First(l => l.CountryCode == country).DataCenters.First(d => d.Name == city);
 
     static void FillSamples(MainViewModel vm)
     {
@@ -142,6 +168,8 @@ static class UiPreview
             for (var i = 0; i < cities.Length; i++) item.DataCenters[i].PingMs = cities[i].Ping;
             vm.Locations.Add(item);
         }
+        vm.SortMode = ServerSortMode.Ping;
+        vm.SortMode = ServerSortMode.NameAscending;
     }
 
     static MainWindow OnScreen()
@@ -153,11 +181,10 @@ static class UiPreview
         vm.Username = "demo-user";
         vm.SignedIn = true;
         FillSamples(vm);
-        vm.Selected = vm.Locations.First(l => l.CountryCode == "pl").DataCenters[0];
-        vm.StatusText = "Pick a server and connect to send every app on this PC through Windscribe.";
-        vm.PlanText = "Free";
-        vm.UsageText = "4.21 GB of 10 GB";
-        vm.UsageDetail = "5.79 GB left this month";
+        vm.Selected = City(vm, "pl", "Warsaw");
+        vm.PlanText = Loc.T("Free");
+        vm.UsageText = Loc.F($"{"4.21 GB"} of {"10 GB"}");
+        vm.UsageDetail = Loc.F($"{"5.79 GB"} left this month");
         vm.UsageFraction = 0.421;
         window.SettleAll();
         return window;
@@ -238,7 +265,7 @@ static class UiPreview
         await Step("close account", window.Back);
         await Step("open troubleshoot", () => vm.ShowLog = true);
         await Step("close troubleshoot", () => vm.ShowLog = false);
-        await Step("connect (status)", () => { vm.Status = TunnelStatus.Connected; vm.ExitText = "Public IP 203.0.113.42  ·  Warsaw, PL"; });
+        await Step("connect (status)", () => { vm.Status = TunnelStatus.Connected; vm.ExitNote = $"Public IP {"203.0.113.42"}  ·  {"Warsaw, PL"}"; });
         await Step("notice", () => vm.Banner = "Diagnostics copied to the clipboard.");
         // Mid-crossfade capture: the old theme's snapshot must sit exactly over the card.
         ThemeManager.Toggle();

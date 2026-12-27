@@ -11,6 +11,8 @@
                 <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent"/>
             </Style.Resources>
             <Setter Property="IsReadOnly" Value="True"/>
+            <!-- logs are in English in every language -->
+            <Setter Property="FlowDirection" Value="LeftToRight"/>
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Background" Value="{DynamicResource SurfaceMuted}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
@@ -31,12 +33,12 @@
             </Border>
 
             <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
-                <TextBlock Text="Troubleshoot" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="{v:Tr 'Troubleshoot'}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Style="{StaticResource IconBtn}" Command="{Binding RefreshTroubleshootCommand}" ToolTip="Refresh">
+                    <Button Style="{StaticResource IconBtn}" Command="{Binding RefreshTroubleshootCommand}" ToolTip="{v:Tr 'Refresh'}">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource IcoRefresh}"/>
                     </Button>
-                    <Button Style="{StaticResource IconBtn}" Margin="2,0,0,0" Click="Close_Click" ToolTip="Close">
+                    <Button Style="{StaticResource IconBtn}" Margin="2,0,0,0" Click="Close_Click" ToolTip="{v:Tr 'Close'}">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}"/>
                     </Button>
                 </StackPanel>
@@ -46,11 +48,11 @@
                 <Grid v:Segmented.Pill="{Binding ElementName=tabPill}">
                     <Border x:Name="tabPill" Style="{StaticResource SegPill}"/>
                     <UniformGrid Rows="1">
-                        <RadioButton Content="Activity" Style="{StaticResource SegItem}" GroupName="ts"
+                        <RadioButton Content="{v:Tr 'Activity'}" Style="{StaticResource SegItem}" GroupName="ts"
                                      IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=0}"/>
-                        <RadioButton Content="Engine log" Style="{StaticResource SegItem}" GroupName="ts"
+                        <RadioButton Content="{v:Tr 'Engine log'}" Style="{StaticResource SegItem}" GroupName="ts"
                                      IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=1}"/>
-                        <RadioButton Content="Diagnostics" Style="{StaticResource SegItem}" GroupName="ts"
+                        <RadioButton Content="{v:Tr 'Diagnostics'}" Style="{StaticResource SegItem}" GroupName="ts"
                                      IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=2}"/>
                     </UniformGrid>
                 </Grid>
@@ -58,17 +60,17 @@
 
             <UniformGrid DockPanel.Dock="Bottom" Rows="1" Margin="0,10,0,0">
                 <Button v:Look.Size="Sm" Command="{Binding OpenLogFolderCommand}" Margin="0,0,5,0"
-                        ToolTip="Opens %APPDATA%\Access (access.log, and run\sing-box.log for the engine).">
+                        ToolTip="{v:Tr 'Opens %APPDATA%\\Access (access.log, and run\\sing-box.log for the engine).'}">
                     <StackPanel Orientation="Horizontal">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource IcoFolder}" Margin="0,0,7,0"/>
-                        <TextBlock Text="Open log folder" VerticalAlignment="Center"/>
+                        <TextBlock Text="{v:Tr 'Open log folder'}" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource Primary}" v:Look.Size="Sm" Command="{Binding CopyDiagnosticsCommand}" Margin="5,0,0,0"
-                        ToolTip="Copies a report for bug reports. Passwords, session tokens and proxy credentials are removed.">
+                        ToolTip="{v:Tr 'Copies a report for bug reports. Passwords, session tokens and proxy credentials are removed.'}">
                     <StackPanel Orientation="Horizontal">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource IcoCopy}" Margin="0,0,7,0"/>
-                        <TextBlock Text="Copy diagnostics" VerticalAlignment="Center"/>
+                        <TextBlock Text="{v:Tr 'Copy diagnostics'}" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
             </UniformGrid>

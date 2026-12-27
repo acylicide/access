@@ -55,20 +55,20 @@ The app isn't code-signed, so Windows may show **Windows protected your PC**: cl
 | ![Sign-in screen with username and password fields](docs/screenshots/sign-in.png) | ![Not connected, with Poland · Warsaw picked in the server pill](docs/screenshots/ready.png) |
 
 1. Sign in with your Windscribe username and password. If a puzzle appears, drag the piece into place.
-2. Click the server pill at the bottom to open the server wheel. Scroll, drag or use the arrow keys to turn it (or type a name to jump), then click the country in the middle, or press Enter, to see its cities. The wheel starts on the city you last picked there, otherwise the fastest one. Click the city in the middle, or press Enter, to pick it; Esc goes back.
+2. Click the server pill at the bottom to open the server wheel. Scroll, drag or use the arrow keys to turn it (or type a name to jump), then click the country in the middle, or press Enter, to see its cities. The button at the top right orders the list A–Z, by ping, or as Windscribe does (by region). The wheel starts on the city you last picked there, otherwise the fastest one. Click the city in the middle, or press Enter, to pick it; Esc goes back.
 3. Press **Connect**. The window shows **Protected**, your new public IP and live speed.
 4. To change servers while connected, pick another one and press **Switch**. The tunnel stays up.
 5. Close the window when you're done with it. Access keeps running in the notification area; right-click its icon and choose **Quit** to exit.
 
 | Countries | Cities |
 | :---: | :---: |
-| ![The server wheel of countries, with Poland in the middle and ping times on the right](docs/screenshots/countries.png) | ![Poland's cities on the wheel, with Warsaw in the middle](docs/screenshots/cities.png) |
+| ![The server wheel of countries, with Poland in the middle, ping times on the right and the sort button at the top](docs/screenshots/countries.png) | ![Poland's cities on the wheel, with Warsaw in the middle](docs/screenshots/cities.png) |
 
-The icons along the top are, from the left: **Troubleshoot**, **Reset network**, the light/dark toggle, **Sign out** and your account. The account screen shows your plan, data used this month and this session, and an **Appearance** setting (System, Light or Dark).
+The icons along the top are, from the left: **Troubleshoot**, **Reset network**, the light/dark toggle, **Sign out** and your account. The account screen shows your plan, data used this month and this session, an **Appearance** setting (System, Light or Dark) and a **Language** setting (System, English, Simplified Chinese or Persian; also on the sign-in screen).
 
 | Account | Troubleshoot |
 | :---: | :---: |
-| ![Account screen in the light theme: plan, data used this month and the Appearance setting](docs/screenshots/account.png) | ![Troubleshoot sheet with Activity, Engine log and Diagnostics tabs](docs/screenshots/troubleshoot.png) |
+| ![Account screen in the light theme: plan, data used this month and the Appearance and Language settings](docs/screenshots/account.png) | ![Troubleshoot sheet with Activity, Engine log and Diagnostics tabs](docs/screenshots/troubleshoot.png) |
 
 > [!TIP]
 > Turn off the Windscribe extension in Edge while connected, or Edge goes through two proxies.

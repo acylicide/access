@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using Access.Core.Localization;
 
 namespace Access.Views;
 
@@ -12,6 +13,8 @@ public sealed class WheelItem
 {
     public string? Code { get; init; }
     public string Title { get; init; } = "";
+    /// <summary>The English name, if Title is translated: typing it jumps to the row too.</summary>
+    public string? EnglishTitle { get; init; }
     public string PingText { get; set; } = "";
     /// <summary>0 unknown, 1 good, 2 ok, 3 slow.</summary>
     public int PingLevel { get; set; }
@@ -34,6 +37,9 @@ public sealed class WheelItem
 /// is laid out or re-drawn while the wheel spins or the card morphs. Motion is spring-driven (Spring.cs):
 /// <see cref="Morph"/> 0 = the collapsed pill, 1 = the open card; <see cref="Level"/> 0 = countries,
 /// 1 = cities; each list has its own scroll offset in rows.
+///
+/// In a right-to-left language WPF mirrors the whole picker, pointer positions included, so "left" and "right" here
+/// mean the start and end of a line. Only what must not be mirrored, text and flags, is flipped back as it is drawn.
 /// </summary>
 public sealed class WheelPicker : FrameworkElement
 {
@@ -142,6 +148,10 @@ public sealed class WheelPicker : FrameworkElement
 
     public IReadOnlyList<WheelItem> Countries => _countries.Items;
     public IReadOnlyList<WheelItem> Cities => _cities.Items;
+    public WheelItem? MiddleCountry => _countries.Middle;
+    public WheelItem? MiddleCity => _cities.Middle;
+    /// <summary>The list on show is being dragged or is still gliding: not the moment to change its rows.</summary>
+    public bool IsTurning => _pressed || Active.Offset.IsMoving || _level.IsMoving;
 
     /// <summary>Redraws one row's ping (and the pill's, if it is that server).</summary>
     public void RefreshPing(WheelItem item)
@@ -206,6 +216,9 @@ public sealed class WheelPicker : FrameworkElement
 
     internal static Typeface Face(FontWeight weight) =>
         new((Application.Current?.TryFindResource("Sans") as FontFamily) ?? new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal);
+
+    /// <summary>Draws everything again, after the text direction changed.</summary>
+    public void Redraw() => Rebuild();
 
     void Rebuild()
     {
@@ -522,7 +535,7 @@ public sealed class WheelPicker : FrameworkElement
             _ => null,
         };
         if (to is { } t) { set.Offset.AnimateTo(Math.Clamp(t, 0, max)); e.Handled = true; return; }
-        if (e.Key is Key.Enter or Key.Space || e.Key == Key.Right && !ShowingCities) { Confirm(); e.Handled = true; }
+        if (e.Key is Key.Enter or Key.Space || e.Key == (Loc.IsRightToLeft ? Key.Left : Key.Right) && !ShowingCities) { Confirm(); e.Handled = true; }
     }
 
     // Typing jumps to the first row starting with what was typed (no search box needed).
@@ -634,6 +647,9 @@ public sealed class WheelPicker : FrameworkElement
             Offset.Snap(Math.Clamp(index, 0, Math.Max(0, items.Count - 1)));
         }
 
+        /// <summary>The row in the middle, or the one the wheel is gliding to.</summary>
+        public WheelItem? Middle => Items.Count == 0 ? null : Items[(int)Math.Clamp(Math.Round(Offset.Target), 0, Items.Count - 1)];
+
         public int IndexOf(WheelItem item)
         {
             for (var i = 0; i < Items.Count; i++) if (ReferenceEquals(Items[i], item)) return i;
@@ -643,7 +659,8 @@ public sealed class WheelPicker : FrameworkElement
         public int Find(string prefix)
         {
             for (var i = 0; i < Items.Count; i++)
-                if (Items[i].Title.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase)) return i;
+                if (Items[i].Title.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase)
+                    || Items[i].EnglishTitle?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true) return i;
             return -1;
         }
 
@@ -828,7 +845,9 @@ public sealed class WheelPicker : FrameworkElement
                 if (hasFlag)
                 {
                     var bmp = FlagIcon.Render(Item.Code!, (int)Math.Round(FlagW * dpi.DpiScaleX), (int)Math.Round(FlagH * dpi.DpiScaleY));
-                    dc.DrawImage(bmp, new Rect(0, -FlagH / 2, bmp.PixelWidth / dpi.DpiScaleX, bmp.PixelHeight / dpi.DpiScaleY));
+                    var at = new Rect(0, -FlagH / 2, bmp.PixelWidth / dpi.DpiScaleX, bmp.PixelHeight / dpi.DpiScaleY);
+                    if (Loc.IsRightToLeft) dc.PushTransform(new ScaleTransform(-1, 1, at.Width / 2, 0));
+                    dc.DrawImage(bmp, at);
                 }
             }
             DrawPing(owner);
@@ -844,11 +863,14 @@ public sealed class WheelPicker : FrameworkElement
 
         void DrawTitle(DrawingVisual v, FontWeight weight, Brush brush, double x, double maxWidth, double ppd)
         {
-            var ft = new FormattedText(Item.Title, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face(weight), TitleSize, brush, ppd)
+            var rtl = Loc.IsRightToLeft;
+            var ft = new FormattedText(Item.Title, CultureInfo.CurrentCulture, rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, Face(weight), TitleSize, brush, ppd)
             {
                 MaxTextWidth = maxWidth, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis,
             };
             using var dc = v.RenderOpen();
+            // Right-to-left text sits at the right of its maxWidth box; flipping the box brings it to the start, readable.
+            if (rtl) dc.PushTransform(new ScaleTransform(-1, 1, x + maxWidth / 2, 0));
             dc.DrawText(ft, new Point(x, -ft.Height / 2));
         }
 
@@ -859,6 +881,7 @@ public sealed class WheelPicker : FrameworkElement
             if (Item.PingText.Length == 0) { PingWidth = 0; return; }
             var ft = new FormattedText(Item.PingText, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face(FontWeights.Medium), PingSize, brush, owner.PixelsPerDip);
             PingWidth = ft.Width;
+            if (Loc.IsRightToLeft) dc.PushTransform(new ScaleTransform(-1, 1, PingWidth / 2, 0));
             dc.DrawText(ft, new Point(0, -ft.Height / 2));
         }
     }

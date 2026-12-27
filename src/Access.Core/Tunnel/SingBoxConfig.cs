@@ -158,7 +158,10 @@ public static class SingBoxConfig
             ["log"] = Log(o.LogPath),
             ["inbounds"] = new JsonArray(listener),
             ["outbounds"] = outbounds,
-            ["route"] = new JsonObject { ["final"] = ProxyTag },
+            // Connects to Windscribe from the physical adapter itself. Otherwise these connections enter the tunnel
+            // too: the front has to pass every byte a second time, and until it recognises this process after its
+            // adapter comes up, it sends them round in circles. With no physical network they fail; they never leak.
+            ["route"] = new JsonObject { ["final"] = ProxyTag, ["auto_detect_interface"] = true },
         };
         if (ClashApi(o.ClashApiPort, o.ClashApiSecret) is { } api)
             root["experimental"] = new JsonObject { ["clash_api"] = api };
@@ -286,7 +289,10 @@ public static class SingBoxConfig
             {
                 ["rules"] = new JsonArray
                 {
-                    new JsonObject { ["action"] = "sniff" },
+                    // Look into connections only where the answer is used: server names on 443 (the Edge warning) and
+                    // DNS. Anything else would hold up protocols where the server speaks first (SSH, FTP, mail) for 300 ms.
+                    new JsonObject { ["network"] = "tcp", ["port"] = 443, ["action"] = "sniff", ["sniffer"] = new JsonArray("tls") },
+                    new JsonObject { ["network"] = "udp", ["action"] = "sniff", ["sniffer"] = new JsonArray("dns") },
                     new JsonObject { ["protocol"] = "dns", ["action"] = "hijack-dns" },
                     new JsonObject { ["port"] = 53, ["action"] = "hijack-dns" },
                     new JsonObject { ["inbound"] = new JsonArray("probe-in"), ["action"] = "route", ["outbound"] = ProxyTag },
@@ -296,7 +302,8 @@ public static class SingBoxConfig
                     new JsonObject { ["process_path_regex"] = new JsonArray(ExactPathRegex(o.EnginePath)), ["action"] = "route", ["outbound"] = DirectTag },
                     new JsonObject { ["ip_is_private"] = true, ["action"] = "route", ["outbound"] = DirectTag },
                     // HTTPS proxies carry TCP only: refuse UDP so nothing leaks (QUIC falls back to TCP).
-                    new JsonObject { ["network"] = "udp", ["action"] = "reject" },
+                    // no_drop: always say so, or after 50 refusals browsers wait for a reply that never comes.
+                    new JsonObject { ["network"] = "udp", ["action"] = "reject", ["no_drop"] = true },
                 },
                 ["final"] = ProxyTag,
                 ["auto_detect_interface"] = true,

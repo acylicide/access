@@ -7,6 +7,8 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Access.Core.Localization;
+using Access.Core.Windscribe;
 using Access.ViewModels;
 using Access.Views;
 
@@ -57,6 +59,11 @@ public partial class MainWindow : Window
         WirePicker();
         _vm.PropertyChanged += OnVmChanged;
         _vm.Locations.CollectionChanged += OnLocationsChanged;
+        _vm.Sorted += OnSorted;
+        _trimTimer.Tick += (_, _) => TrimMemory();
+        _resortTimer.Tick += (_, _) => OnSorted();
+        ApplyLanguage();
+        Loc.Changed += ApplyLanguage;
         ThemeManager.Changing += SnapshotForCrossfade;
         ThemeManager.Changed += OnThemeChanged;
         Loaded += (_, _) =>
@@ -95,6 +102,20 @@ public partial class MainWindow : Window
     }
     internal void OpenInfoForPreview() => OpenInfo();
 #endif
+
+    /// <summary>Right-to-left languages mirror the whole card; the texts themselves follow through {v:Tr}.</summary>
+    void ApplyLanguage()
+    {
+        Card.FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        ThemeBtn.ToolTip = Loc.T(ThemeManager.IsDark ? "Light theme" : "Dark theme");
+        _countryItems.Clear();   // rows hold their country's name
+        _cityItems.Clear();
+        if (_openCountry != null) HeaderCountry.Text = _openCountry.Name;
+        Picker.Redraw();
+        UpdatePill();
+        if (_vm.EdgeWarning) UpdateToast();
+        _tray?.SetToolTip(TrayToolTip());
+    }
 
     string TrayToolTip() => $"Access — {_vm.StatusTitle}";
 
@@ -254,7 +275,7 @@ public partial class MainWindow : Window
     void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Back(); e.Handled = true; }
-        else if (e.Key == Key.Left && Picker.IsOpen && Picker.ShowingCities) { Picker.ShowCountries(); e.Handled = true; }
+        else if (e.Key == (Loc.IsRightToLeft ? Key.Right : Key.Left) && Picker.IsOpen && Picker.ShowingCities) { Picker.ShowCountries(); e.Handled = true; }
     }
 
     // ===================== picker =====================
@@ -269,7 +290,7 @@ public partial class MainWindow : Window
                 if (Picker.Countries[index].Tag is not LocationItem loc) return;
                 _openCountry = loc;
                 HeaderCountry.Text = loc.Name;
-                var cities = loc.DataCenters.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                var cities = loc.DataCenters.ToList();   // in the picked order, like the countries
                 var start = MainViewModel.StartingCity(loc, _vm.Selected);
                 Picker.SetCities(cities.Select(CityItem).ToList(), cities.IndexOf(start));
                 Picker.ShowCities();
@@ -285,17 +306,42 @@ public partial class MainWindow : Window
     void OpenPicker()
     {
         if (!_vm.SignedIn || _vm.Locations.Count == 0) return;
-        var countries = _vm.Locations.OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var countries = _vm.Locations.ToList();
         var current = _vm.Selected?.Parent;
         Picker.SetCountries(countries.Select(CountryItem).ToList(), current != null ? Math.Max(0, countries.IndexOf(current)) : 0);
         _vm.RefreshPingsIfStale();
         Picker.Open();
     }
 
+    readonly DispatcherTimer _resortTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    ServerSortMode _shownSort;
+
+    /// <summary>
+    /// Puts the open wheel in the list's new order. Picking "Ping" turns it to the fastest row; otherwise the row in
+    /// the middle stays there and the others move around it. Waits while the wheel is being turned.
+    /// </summary>
+    void OnSorted()
+    {
+        _resortTimer.Stop();
+        if (!Picker.IsOpen) { _shownSort = _vm.SortMode; return; }
+        if (Picker.IsTurning) { _resortTimer.Start(); return; }
+        var toFastest = _vm.SortMode == ServerSortMode.Ping && _shownSort != ServerSortMode.Ping;
+        _shownSort = _vm.SortMode;
+
+        static int Row(IReadOnlyList<WheelItem> rows, WheelItem? middle, bool top) =>
+            top || middle == null ? 0 : Math.Max(0, rows.ToList().IndexOf(middle));
+        var countries = _vm.Locations.Select(CountryItem).ToList();
+        if (!countries.SequenceEqual(Picker.Countries))
+            Picker.SetCountries(countries, Row(countries, Picker.MiddleCountry, toFastest && !Picker.ShowingCities));
+        if (_openCountry == null || !Picker.ShowingCities) return;
+        var cities = _openCountry.DataCenters.Select(CityItem).ToList();
+        if (!cities.SequenceEqual(Picker.Cities)) Picker.SetCities(cities, Row(cities, Picker.MiddleCity, toFastest));
+    }
+
     WheelItem CountryItem(LocationItem loc)
     {
         if (!_countryItems.TryGetValue(loc, out var item))
-            _countryItems[loc] = item = new WheelItem { Code = loc.CountryCode, Title = loc.Name, Tag = loc };
+            _countryItems[loc] = item = new WheelItem { Code = loc.CountryCode, Title = loc.Name, EnglishTitle = loc.Model.Name, Tag = loc };
         (item.PingText, item.PingLevel) = CountryPing(loc);
         return item;
     }
@@ -317,6 +363,7 @@ public partial class MainWindow : Window
 
     void OnLocationsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        if (e.Action == NotifyCollectionChangedAction.Move) return;   // sorting: the same items, already listened to
         if (e.NewItems != null)
             foreach (LocationItem loc in e.NewItems)
             {
@@ -360,7 +407,7 @@ public partial class MainWindow : Window
                 PingText = dc.PingText == "—" ? "" : dc.PingText, PingLevel = dc.PingLevel,
             }, "");
         else
-            Picker.SetPill(null, _vm.Locations.Count > 0 ? "Choose a server" : _vm.Busy ? "Loading servers…" : "No servers yet");
+            Picker.SetPill(null, Loc.T(_vm.Locations.Count > 0 ? "Choose a server" : _vm.Busy ? "Loading servers…" : "No servers yet"));
     }
 
     // ===================== view model → visuals =====================
@@ -468,7 +515,7 @@ public partial class MainWindow : Window
     void UpdateToast()
     {
         var text = _vm.Banner.Length > 0 ? _vm.Banner
-            : _vm.EdgeWarning ? "Edge is double-proxying. Turn off the Windscribe extension in Edge while Access is connected." : "";
+            : _vm.EdgeWarning ? Loc.T("Edge is double-proxying. Turn off the Windscribe extension in Edge while Access is connected.") : "";
         _toastTimer.Stop();
         if (text.Length == 0) { _toast.AnimateTo(0); return; }
 
@@ -517,7 +564,8 @@ public partial class MainWindow : Window
             96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
         ThemeSnapshot.Visibility = Visibility.Collapsed;
         full.Render(root);
-        var at = Card.TranslatePoint(new Point(0, 0), root);
+        // The bounds, not where (0, 0) lands: in a right-to-left language that is the card's right corner.
+        var at = Card.TransformToAncestor(root).TransformBounds(new Rect(0, 0, CardSize, CardSize)).TopLeft;
         var crop = new Int32Rect((int)Math.Round(at.X * dpi.DpiScaleX), (int)Math.Round(at.Y * dpi.DpiScaleY),
             (int)Math.Round(CardSize * dpi.DpiScaleX), (int)Math.Round(CardSize * dpi.DpiScaleY));
         crop.Width = Math.Min(crop.Width, full.PixelWidth - crop.X);
@@ -553,10 +601,19 @@ public partial class MainWindow : Window
         }
         To(SunIcon, SunSpin, dark);
         To(MoonIcon, MoonSpin, !dark);
-        ThemeBtn.ToolTip = dark ? "Light theme" : "Dark theme";
+        ThemeBtn.ToolTip = Loc.T(dark ? "Light theme" : "Dark theme");
     }
 
     // ===================== tray and closing =====================
+
+    /// <summary>Hidden for a moment: give the memory the window's drawing used back to Windows. It can stay hidden for days.</summary>
+    readonly DispatcherTimer _trimTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+
+    void TrimMemory()
+    {
+        _trimTimer.Stop();
+        if (!IsVisible) GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
 
     /// <summary>Brings the window back from the tray (or from behind other windows).</summary>
     public void ShowFromTray()
@@ -575,9 +632,9 @@ public partial class MainWindow : Window
         {
             _askingToQuit = true;
             ShowFromTray();   // ask with the window in view, not from a hidden one
-            var r = MessageBox.Show(this,
-                "Access is connected.\n\nYes — Disconnect and quit (normal internet restored).\nNo — Quit but keep the tunnel running (reopen Access to disconnect).",
-                "Quit Access", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+            var r = Dialog.Show(this,
+                Loc.T("Access is connected.\n\nYes — Disconnect and quit (normal internet restored).\nNo — Quit but keep the tunnel running (reopen Access to disconnect)."),
+                Loc.T("Quit Access"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
             if (r == MessageBoxResult.Cancel) { _askingToQuit = false; return; }
             if (r == MessageBoxResult.Yes)
             {
@@ -596,7 +653,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         // The close button (and Alt+F4) only hides the window: Access keeps running, and keeps supervising
         // the tunnel, from its tray icon. If the icon couldn't be added there'd be no way back, so quit then.
-        if (_tray.IsShown) Hide();
+        if (_tray.IsShown) { Hide(); _trimTimer.Start(); }
         else Dispatcher.InvokeAsync(Quit);
     }
 }

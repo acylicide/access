@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Access.Core.Localization;
 using Access.Core.Storage;
 using Access.Core.Windscribe;
 
@@ -29,7 +30,18 @@ public sealed record TrafficSample(long UploadTotal, long DownloadTotal, long Up
 public sealed record ExitInfo(string Ip, string? City, string? Region, string? Country);
 
 /// <summary>What is needed to (re)start the tunnel for one data center.</summary>
-public sealed record ConnectTarget(string LocationName, string CountryCode, int DataCenterId, string DataCenterName, IReadOnlyList<string> Hostnames);
+public sealed record ConnectTarget(string LocationName, string CountryCode, int DataCenterId, string DataCenterName, IReadOnlyList<string> Hostnames)
+{
+    /// <summary>How messages name it. The record itself keeps Windscribe's English names.</summary>
+    [JsonIgnore] public PlaceName Place => new(LocationName, DataCenterName);
+}
+
+/// <summary>"Germany – Frankfurt"; the country is translated, the city stays as Windscribe writes it.</summary>
+public sealed record PlaceName(string Country, string City) : ILocalized
+{
+    public override string ToString() => $"{Country} – {City}";
+    public string Localized() => $"{Loc.T(Country)} – {City}";
+}
 
 /// <summary>Persisted while connected so a relaunched UI can find and adopt the running engines.</summary>
 /// <remarks>The positional fields describe the front engine. The rest is null in a file written by Access 1.1,
@@ -62,6 +74,9 @@ public sealed class TunnelController : IDisposable
     readonly string _runDir = Path.Combine(AppPaths.DataDir, "run");
     readonly string _statePath;
     readonly HttpClient _local = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
+    /// <summary>For asking an engine that is still starting. Windows takes 2 s to report a refused local connection,
+    /// so short attempts notice the port opening much sooner.</summary>
+    readonly HttpClient _starting = new(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromMilliseconds(100) }) { Timeout = TimeSpan.FromSeconds(4) };
     readonly object _gate = new();
     /// <summary>Held while engines are started, swapped or stopped, so connect, switch, supervisor and disconnect never overlap.</summary>
     readonly SemaphoreSlim _ops = new(1, 1);
@@ -102,7 +117,8 @@ public sealed class TunnelController : IDisposable
     public int EngineRestarts { get; private set; }
     public string? LastError { get; private set; }
 
-    public event Action<TunnelStatus, string?>? StatusChanged;
+    /// <summary>The new status and, unless it should stay as it is, the line that explains it (see <see cref="Loc.F"/>).</summary>
+    public event Action<TunnelStatus, FormattableString?>? StatusChanged;
     public event Action<TrafficSample>? Traffic;
     /// <summary>Raised when Edge is seen connecting to a Windscribe proxy host itself (extension still on).</summary>
     public event Action<bool>? EdgeDoubleProxy;
@@ -128,8 +144,8 @@ public sealed class TunnelController : IDisposable
         if (st.IsSplit && st.UpstreamPid is int up) _upstream = OurEngine(up);
         ResolvedHosts = st.Hosts is { Length: > 0 } h ? Describe(h) : st.Target.Hostnames;
         SetStatus(TunnelStatus.Connected, st.IsSplit
-            ? "Reattached to the running tunnel."
-            : "Reattached to a tunnel started by an older Access. Disconnect and connect once before changing servers.");
+            ? (FormattableString)$"Reattached to the running tunnel."
+            : $"Reattached to a tunnel started by an older Access. Disconnect and connect once before changing servers.");
         StartSupervisor();
         return true;
     }
@@ -138,7 +154,7 @@ public sealed class TunnelController : IDisposable
     {
         if (!File.Exists(_singBoxPath)) throw new FileNotFoundException("sing-box.exe not found next to the app.", _singBoxPath);
         if (Process.GetProcessesByName("Windscribe").Length > 0)
-            throw new InvalidOperationException("The Windscribe desktop app is running. Quit it first (its firewall would block this tunnel).");
+            throw new LocalizedException($"The Windscribe desktop app is running. Quit it first (its firewall would block this tunnel).");
 
         await DisconnectAsync(keepWanting: true);
         await _ops.WaitAsync(ct);
@@ -147,7 +163,7 @@ public sealed class TunnelController : IDisposable
             _creds = creds;
             _wantConnected = true;
             ResetTraffic();
-            SetStatus(TunnelStatus.Connecting, $"Connecting to {Describe(target)}…");
+            SetStatus(TunnelStatus.Connecting, $"Connecting to {target.Place}…");
 
             // 1. The server engine on its own local port, checked before any traffic is redirected.
             //    The proxy names resolve with normal DNS: the tunnel isn't up yet.
@@ -158,7 +174,7 @@ public sealed class TunnelController : IDisposable
             var up = await StartUpstreamAsync(hosts, creds, 0, slotPorts[0], slotPassword, secret, p => { lock (_gate) _upstream = p; }, ct);
             ResolvedHosts = Describe(hosts);
             if (!await SlotHealthyAsync(slotPorts[0], slotPassword, ct) && !await SlotHealthyAsync(slotPorts[0], slotPassword, ct))
-                throw new InvalidOperationException("The Windscribe server didn't let traffic through (wrong proxy credentials, or server down). " + TailLog(UpstreamLog(0), 8));
+                throw new LocalizedException($"The Windscribe server didn't let traffic through (wrong proxy credentials, or server down). {TailLog(UpstreamLog(0), 8)}");
 
             // 2. The tunnel itself, sending everything to that slot.
             _state = new RunState(0, default, 0, secret, 0, target)
@@ -170,8 +186,8 @@ public sealed class TunnelController : IDisposable
 
             // Only claim "Connected" once a request has made it through the tunnel and the Windscribe server.
             if (!await UpstreamHealthyAsync(ct) && !await UpstreamHealthyAsync(ct))
-                throw new InvalidOperationException("The tunnel started, but traffic didn't get through it to the Windscribe server. " + TailLog(LogPath, 8));
-            SetStatus(TunnelStatus.Connected, $"Connected: {Describe(target)}");
+                throw new LocalizedException($"The tunnel started, but traffic didn't get through it to the Windscribe server. {TailLog(LogPath, 8)}");
+            SetStatus(TunnelStatus.Connected, $"Connected: {target.Place}");
         }
         finally { _ops.Release(); }
         StartSupervisor();
@@ -187,7 +203,7 @@ public sealed class TunnelController : IDisposable
     {
         if (_state is not { } current || !_wantConnected) throw new InvalidOperationException("Not connected.");
         if (!current.IsSplit)
-            throw new InvalidOperationException("This tunnel was started by an older version of Access, which can't change servers while connected. Disconnect and connect once; after that, switching keeps the tunnel up.");
+            throw new LocalizedException($"This tunnel was started by an older version of Access, which can't change servers while connected. Disconnect and connect once; after that, switching keeps the tunnel up.");
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _switchCts = cts;
@@ -200,9 +216,9 @@ public sealed class TunnelController : IDisposable
         {
             var st = _state ?? throw new InvalidOperationException("Not connected.");
             Process? front; lock (_gate) front = _proc;
-            if (front == null || front.HasExited) throw new InvalidOperationException("The tunnel engine is restarting. Try again in a moment.");
-            var from = Describe(st.Target);
-            SetStatus(TunnelStatus.Switching, $"Switching to {Describe(target)}… Your traffic stays on {from} until it answers.");
+            if (front == null || front.HasExited) throw new LocalizedException($"The tunnel engine is restarting. Try again in a moment.");
+            var from = st.Target.Place;
+            SetStatus(TunnelStatus.Switching, $"Switching to {target.Place}… Your traffic stays on {from} until it answers.");
 
             // Looked up through the tunnel; the front answers Windscribe's names from the network's resolver.
             var hosts = await ResolveAsync(target, cts.Token);
@@ -211,12 +227,12 @@ public sealed class TunnelController : IDisposable
             var up = await StartUpstreamAsync(hosts, creds, slot, port, st.SlotPassword!, st.ClashSecret, p => { lock (_gate) _pending = p; }, cts.Token);
             fresh = up.Proc;
             if (!await SlotHealthyAsync(port, st.SlotPassword!, cts.Token) && !await SlotHealthyAsync(port, st.SlotPassword!, cts.Token))
-                throw new InvalidOperationException($"{Describe(target)} didn't let traffic through, so Access stayed on {from}. " + TailLog(UpstreamLog(slot), 6));
+                throw new LocalizedException($"{target.Place} didn't let traffic through, so Access stayed on {from}. {TailLog(UpstreamLog(slot), 6)}");
 
             // Move traffic over. Connections still on the old server are closed and their apps reconnect.
             selected = true;
             if (!await SelectSlotAsync(st.ClashPort, st.ClashSecret, slot, cts.Token))
-                throw new InvalidOperationException($"The tunnel engine didn't take the new server, so Access stayed on {from}.");
+                throw new LocalizedException($"The tunnel engine didn't take the new server, so Access stayed on {from}.");
 
             // Committed: from here on the new server carries everything. Don't let a late cancel undo it.
             Process? old;
@@ -232,7 +248,7 @@ public sealed class TunnelController : IDisposable
             ResolvedHosts = Describe(hosts);
             NewTrafficEpoch();
             await StopAsync(old);
-            SetStatus(TunnelStatus.Connected, $"Switched to {Describe(target)}. The tunnel stayed up throughout.");
+            SetStatus(TunnelStatus.Connected, $"Switched to {target.Place}. The tunnel stayed up throughout.");
         }
         catch
         {
@@ -302,7 +318,7 @@ public sealed class TunnelController : IDisposable
             _state = null;
             ResolvedHosts = Array.Empty<string>();
             LastHealthCheckUtc = null; LastHealthOk = null;
-            if (!keepWanting) SetStatus(TunnelStatus.Disconnected, "Disconnected. Normal internet restored.");
+            if (!keepWanting) SetStatus(TunnelStatus.Disconnected, $"Disconnected. Normal internet restored.");
         }
         finally { _ops.Release(); }
     }
@@ -342,8 +358,9 @@ public sealed class TunnelController : IDisposable
             return null;
         }));
         ct.ThrowIfCancellationRequested();
-        var resolved = lookups.OfType<ResolvedHost>().ToList();
-        if (resolved.Count == 0) throw new InvalidOperationException($"Could not look up any server for {Describe(target)}.");
+        // Fastest first: the engine uses the first one until it has tested them all.
+        var resolved = lookups.OfType<ResolvedHost>().OrderBy(h => KnownAddresses.PingOrMax(h.Hostname)).ToList();
+        if (resolved.Count == 0) throw new LocalizedException($"Could not look up any server for {target.Place}.");
         Log?.Invoke("Servers: " + string.Join(", ", Describe(resolved)));
         return resolved;
     }
@@ -424,6 +441,9 @@ public sealed class TunnelController : IDisposable
                 CreateNoWindow = true,
                 WorkingDirectory = _runDir,
             };
+            // Less memory for a little more work: collect garbage sooner, and don't keep buffers for every core.
+            psi.Environment["GOGC"] = "50";
+            psi.Environment["GOMAXPROCS"] = Math.Min(4, Environment.ProcessorCount).ToString();
             p = Process.Start(psi) ?? throw new InvalidOperationException("sing-box failed to start.");
             onStarted(p);
 
@@ -432,9 +452,9 @@ public sealed class TunnelController : IDisposable
             while (true)
             {
                 if (p.HasExited) throw new InvalidOperationException("sing-box exited: " + TailLog(logPath, 15));
-                if (await ClashGetAsync(apiPort, secret, "/version", ct) != null) return p;
+                if (await ClashGetAsync(_starting, apiPort, secret, "/version", ct) != null) return p;
                 if (DateTime.UtcNow >= deadline) throw new InvalidOperationException("sing-box didn't start in time: " + TailLog(logPath, 15));
-                await Task.Delay(250, ct);
+                await Task.Delay(50, ct);
             }
         }
         catch
@@ -566,8 +586,8 @@ public sealed class TunnelController : IDisposable
                     if (edge != lastEdge) { lastEdge = edge; EdgeDoubleProxy?.Invoke(edge); }
                 }
 
-                // Every 15 s: is the upstream actually usable? (urltest already fails over between hosts.)
-                if (tick % 15 == 0)
+                // Every 15 s (3 s while it is down): is the upstream actually usable?
+                if (tick % (Status == TunnelStatus.Reconnecting ? 3 : 15) == 0)
                 {
                     var checkedState = _state;
                     var ok = await UpstreamHealthyAsync(ct);
@@ -575,11 +595,17 @@ public sealed class TunnelController : IDisposable
                     if (!ReferenceEquals(checkedState, _state) || _ops.CurrentCount == 0) continue;
                     if (ok)
                     {
-                        if (Status != TunnelStatus.Connected) SetStatus(TunnelStatus.Connected, "Connection restored.");
+                        if (Status != TunnelStatus.Connected) SetStatus(TunnelStatus.Connected, $"Connection restored.");
                         failures = 0;
                     }
-                    else if (++failures >= 2 && Status == TunnelStatus.Connected)
-                        SetStatus(TunnelStatus.Reconnecting, "Windscribe server not responding — internet blocked until it recovers (kill switch).");
+                    else
+                    {
+                        // The engine only tests its hosts once a minute: have it look for one that answers now.
+                        await TestHostsNowAsync(ct);
+                        if (!ReferenceEquals(checkedState, _state) || _ops.CurrentCount == 0) continue;
+                        if (++failures >= 2 && Status == TunnelStatus.Connected)
+                            SetStatus(TunnelStatus.Reconnecting, $"Windscribe server not responding — internet blocked until it recovers (kill switch).");
+                    }
                 }
             }
             catch (OperationCanceledException) { return; }
@@ -600,14 +626,14 @@ public sealed class TunnelController : IDisposable
                 if (Status != TunnelStatus.NotProtected)
                 {
                     Log?.Invoke("WARNING: the tunnel engine stopped unexpectedly — NOT PROTECTED until it restarts. " + TailLog(LogPath, 5));
-                    SetStatus(TunnelStatus.NotProtected, "NOT PROTECTED: the tunnel engine stopped and traffic is using your real connection. Restarting…");
+                    SetStatus(TunnelStatus.NotProtected, $"NOT PROTECTED: the tunnel engine stopped and traffic is using your real connection. Restarting…");
                 }
                 if (!st.IsSplit)
                     // Started by Access 1.1 as a single engine: move to the two-engine layout.
                     _state = st with { SlotPorts = new[] { FreePort(), FreePort() }, SlotPassword = NewSecret(), ActiveSlot = 0, UpstreamPid = null, UpstreamApiPort = null };
                 EngineRestarts++;
                 await StartFrontAsync(ct);
-                SetStatus(TunnelStatus.Reconnecting, "Tunnel engine restarted. Internet is blocked until the Windscribe server answers.");
+                SetStatus(TunnelStatus.Reconnecting, $"Tunnel engine restarted. Internet is blocked until the Windscribe server answers.");
             }
 
             Process? up; lock (_gate) up = _upstream;
@@ -617,7 +643,7 @@ public sealed class TunnelController : IDisposable
                 if (!frontDown && Status != TunnelStatus.Reconnecting)
                 {
                     Log?.Invoke("The server engine stopped unexpectedly. " + TailLog(UpstreamLogPath ?? LogPath, 5));
-                    SetStatus(TunnelStatus.Reconnecting, "The server engine stopped. Internet is blocked until it restarts (kill switch).");
+                    SetStatus(TunnelStatus.Reconnecting, $"The server engine stopped. Internet is blocked until it restarts (kill switch).");
                 }
                 st = _state!;
                 // Same server as before: reuse the addresses it was started with, so a restart needs no DNS.
@@ -632,9 +658,9 @@ public sealed class TunnelController : IDisposable
             }
 
             if (await UpstreamHealthyAsync(ct) || await UpstreamHealthyAsync(ct))
-                SetStatus(TunnelStatus.Connected, $"Connected: {Describe(_state!.Target)}");
+                SetStatus(TunnelStatus.Connected, $"Connected: {_state!.Target.Place}");
             else if (Status != TunnelStatus.Reconnecting)
-                SetStatus(TunnelStatus.Reconnecting, "Engine restarted, but the Windscribe server isn't answering yet — internet blocked until it does.");
+                SetStatus(TunnelStatus.Reconnecting, $"Engine restarted, but the Windscribe server isn't answering yet — internet blocked until it does.");
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -748,6 +774,7 @@ public sealed class TunnelController : IDisposable
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            fs.Seek(-Math.Min(fs.Length, 128 * 1024), SeekOrigin.End);   // logs grow to many megabytes
             using var sr = new StreamReader(fs);
             var all = sr.ReadToEnd().Split('\n');
             var tail = string.Join("\n", all.TakeLast(lines + 1)).Trim();
@@ -766,7 +793,6 @@ public sealed class TunnelController : IDisposable
 
     // ---------------- helpers ----------------
 
-    static string Describe(ConnectTarget t) => $"{t.LocationName} – {t.DataCenterName}";
     static List<string> Describe(IEnumerable<ResolvedHost> hosts) => hosts.Select(r => $"{r.Hostname} -> {r.Address}").ToList();
     static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
@@ -787,29 +813,38 @@ public sealed class TunnelController : IDisposable
         var st = _state;
         if (st == null) return Task.FromResult<JsonNode?>(null);
         var port = upstream && st.UpstreamApiPort is int u ? u : st.ClashPort;
-        return ClashGetAsync(port, st.ClashSecret, path, ct);
+        return ClashGetAsync(_local, port, st.ClashSecret, path, ct);
     }
 
-    async Task<JsonNode?> ClashGetAsync(int port, string secret, string path, CancellationToken ct)
+    /// <summary>Makes the server engine test all its hosts and move to the best one that answers. Does nothing for a city with one host.</summary>
+    async Task TestHostsNowAsync(CancellationToken ct)
+    {
+        if (_state is not { UpstreamApiPort: int port, Hosts.Length: > 1 } st) return;
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(7) };
+        await ClashGetAsync(client, port, st.ClashSecret, $"/group/{SingBoxConfig.ProxyTag}/delay?timeout=5000", ct, seconds: 6);
+    }
+
+    static async Task<JsonNode?> ClashGetAsync(HttpClient client, int port, string secret, string path, CancellationToken ct, int seconds = 3)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}{path}");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(3));
+        cts.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var resp = await _local.SendAsync(req, cts.Token);
+            using var resp = await client.SendAsync(req, cts.Token);
             if (!resp.IsSuccessStatusCode) return null;
             return JsonNode.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
         }
         catch when (!ct.IsCancellationRequested) { return null; }
     }
 
-    void SetStatus(TunnelStatus s, string? message)
+    void SetStatus(TunnelStatus s, FormattableString? message)
     {
         Status = s;
-        if (s is TunnelStatus.Reconnecting or TunnelStatus.NotProtected && message != null) LastError = message;
-        if (message != null) Log?.Invoke(message);
+        var english = message == null ? null : Loc.English(message);
+        if (s is TunnelStatus.Reconnecting or TunnelStatus.NotProtected && english != null) LastError = english;
+        if (english != null) Log?.Invoke(english);
         StatusChanged?.Invoke(s, message);
     }
 
@@ -835,5 +870,6 @@ public sealed class TunnelController : IDisposable
         // Intentionally does NOT stop sing-box: closing the window must not drop the kill switch.
         _supervisor?.Cancel();
         _local.Dispose();
+        _starting.Dispose();
     }
 }

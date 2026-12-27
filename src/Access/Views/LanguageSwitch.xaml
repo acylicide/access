@@ -1,0 +1,24 @@
+<UserControl x:Class="Access.Views.LanguageSwitch"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Access.Views">
+    <!-- Picks the interface language. Each language is written in itself, so it can be found from any other. -->
+    <UserControl.Resources>
+        <Style x:Key="Item" TargetType="RadioButton" BasedOn="{StaticResource SegItem}">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <EventSetter Event="Checked" Handler="Language_Checked"/>
+        </Style>
+    </UserControl.Resources>
+    <Border Style="{StaticResource Segmented}" Padding="2">
+        <Grid v:Segmented.Pill="{Binding ElementName=pill}">
+            <Border x:Name="pill" Style="{StaticResource SegPill}"/>
+            <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="SystemItem" Content="{v:Tr System}" Style="{StaticResource Item}"/>
+                <RadioButton x:Name="EnglishItem" Content="English" Style="{StaticResource Item}"/>
+                <RadioButton x:Name="ChineseItem" Content="中文" Style="{StaticResource Item}"/>
+                <RadioButton x:Name="PersianItem" Content="فارسی" Style="{StaticResource Item}"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

@@ -116,7 +116,7 @@ public static class ServerListParser
                 (Json.Int(loc["premium_only"]) ?? 0) != 0,
                 dcs));
         }
-        return result.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return result;   // in Windscribe's own order (by region); ServerSort does any other
     }
 }
 

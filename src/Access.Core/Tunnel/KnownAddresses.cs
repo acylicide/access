@@ -12,5 +12,12 @@ public static class KnownAddresses
 
     public static void Remember(string hostname, string address) => Map[hostname] = address;
 
+    static readonly ConcurrentDictionary<string, int> Pings = new(StringComparer.OrdinalIgnoreCase);
+
+    public static void RememberPing(string hostname, int ms) => Pings[hostname] = ms;
+
+    /// <summary>The host's last measured ping; unmeasured hosts sort last.</summary>
+    public static int PingOrMax(string hostname) => Pings.TryGetValue(hostname, out var ms) ? ms : int.MaxValue;
+
     public static string? Get(string hostname) => Map.TryGetValue(hostname, out var a) ? a : null;
 }

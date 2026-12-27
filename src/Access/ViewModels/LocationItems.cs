@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Access.Core.Localization;
 using Access.Core.Windscribe;
 
 namespace Access.ViewModels;
@@ -8,7 +9,8 @@ public sealed class LocationItem : Observable
     bool _expanded;
     public Location Model { get; }
     public ObservableCollection<DataCenterItem> DataCenters { get; }
-    public string Name => Model.Name;
+    /// <summary>In the current language. Model.Name is Windscribe's (English) one.</summary>
+    public string Name => Loc.T(Model.Name);
     public string CountryCode => Model.CountryCode;
     public string Flag => FlagEmoji(Model.CountryCode);
     public bool IsExpanded { get => _expanded; set => Set(ref _expanded, value); }
@@ -24,6 +26,7 @@ public sealed class LocationItem : Observable
 
     public int? BestPing => DataCenters.Where(d => d.PingMs.HasValue).Select(d => d.PingMs).Min();
     public string BestPingText => BestPing is int p ? $"{p} ms" : "";
+    internal void LanguageChanged() => OnPropertyChanged(nameof(Name));
     internal void PingUpdated() { OnPropertyChanged(nameof(BestPing)); OnPropertyChanged(nameof(BestPingText)); }
 
     static string FlagEmoji(string cc)

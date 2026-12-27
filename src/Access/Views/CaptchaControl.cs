@@ -43,13 +43,21 @@ public sealed class CaptchaControl : Border
         return element;
     }
 
+    static TextBlock Text(string english, TextBlock block)
+    {
+        Tr.Bind(block, TextBlock.TextProperty, english);
+        return block;
+    }
+
     public CaptchaControl()
     {
+        // The piece always moves left to right, whatever way the language reads.
+        FlowDirection = FlowDirection.LeftToRight;
         var stack = new StackPanel { Width = DisplayWidth };
         Themed(_track, Border.BackgroundProperty, "SurfaceMuted");
         Themed(_fill, Shape.FillProperty, "Text");
         Themed(_knob, Shape.FillProperty, "Text");
-        stack.Children.Add(Themed(new TextBlock { Text = "Slide the puzzle piece into place", Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Center }, TextBlock.ForegroundProperty, "Text"));
+        stack.Children.Add(Themed(Text("Slide the puzzle piece into place", new TextBlock { Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Center }), TextBlock.ForegroundProperty, "Text"));
         _canvas.Children.Add(_bg);
         _canvas.Children.Add(_piece);
         var imgBorder = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _canvas };
@@ -57,7 +65,7 @@ public sealed class CaptchaControl : Border
 
         var trackGrid = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         trackGrid.Children.Add(_track);
-        _track.Child = Themed(new TextBlock { Text = "drag →", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, TextBlock.ForegroundProperty, "Muted");
+        _track.Child = Themed(Text("drag →", new TextBlock { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }), TextBlock.ForegroundProperty, "Muted");
         _trackCanvas.Children.Add(_fill);
         _trackCanvas.Children.Add(_knob);
         Canvas.SetTop(_fill, 4); Canvas.SetTop(_knob, 0);

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Access.Core.Localization;
 
 namespace Access.Core.Windscribe;
 
@@ -156,7 +157,7 @@ public sealed class WindscribeApi : IDisposable
         catch (WindscribeApiException) { throw; }
         catch (Exception ex) when (!ct.IsCancellationRequested) { last = ex; }
 
-        throw new WindscribeApiException("Can't reach the Windscribe API (all domains failed): " + last?.Message, inner: last);
+        throw new WindscribeApiException($"Can't reach the Windscribe API (all domains failed): {last?.Message}", last);
     }
 
     async Task<JsonNode?> SendOnceAsync(string domain, HttpMethod method, Func<long, string> pathFactory, JsonNode? body,
@@ -205,10 +206,13 @@ public sealed class WindscribeApi : IDisposable
     public void Dispose() => _http.Dispose();
 }
 
-public sealed class WindscribeApiException : Exception
+public sealed class WindscribeApiException : Exception, ILocalizedError
 {
+    /// <summary>For the user. Windscribe's own messages come in English and are shown as they are.</summary>
+    public FormattableString Text { get; }
     public string? ErrorCode { get; }
     public string? Description { get; }
     public WindscribeApiException(string message, string? errorCode = null, string? description = null, Exception? inner = null)
-        : base(message, inner) { ErrorCode = errorCode; Description = description; }
+        : base(message, inner) { ErrorCode = errorCode; Description = description; Text = $"{message}"; }
+    public WindscribeApiException(FormattableString text, Exception? inner) : base(Loc.English(text), inner) => Text = text;
 }

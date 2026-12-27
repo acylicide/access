@@ -9,8 +9,9 @@
             <ResourceDictionary Source="Themes/Dark.xaml"/>
         </ResourceDictionary.MergedDictionaries>
 
-        <!-- ===== font (Geist, SIL OFL; see Assets/Fonts/OFL.txt). Regular, Medium and SemiBold are bundled. ===== -->
-        <FontFamily x:Key="Sans">pack://application:,,,/Assets/Fonts/#Geist, Segoe UI</FontFamily>
+        <!-- ===== font (Geist, SIL OFL; see Assets/Fonts/OFL.txt). Regular, Medium and SemiBold are bundled.
+             Persian falls through to Segoe UI and Chinese to Microsoft YaHei UI, both part of Windows. ===== -->
+        <FontFamily x:Key="Sans">pack://application:,,,/Assets/Fonts/#Geist, Segoe UI, Microsoft YaHei UI</FontFamily>
 
         <!-- ===== radii (uiarc: control 14, panel 20, surface 24) ===== -->
         <CornerRadius x:Key="RControlSm">12</CornerRadius>
@@ -256,6 +257,7 @@
         </Style>
         <Geometry x:Key="IcoSearch">M2.5,7 A4.5,4.5 0 1 1 11.5,7 A4.5,4.5 0 1 1 2.5,7 Z M10.4,10.4 L13.8,13.8</Geometry>
         <Geometry x:Key="IcoRefresh">M13,8 A5,5 0 1 1 11.54,4.46 M11.54,1.46 L11.54,4.46 L8.54,4.46</Geometry>
+        <Geometry x:Key="IcoSort">M4.5,3 L4.5,13 M2,10.5 L4.5,13 L7,10.5 M9.5,4 L14,4 M9.5,8 L12.8,8 M9.5,12 L11.6,12</Geometry>
         <Geometry x:Key="IcoChevron">M6.5,4 L10.5,8 L6.5,12</Geometry>
         <Geometry x:Key="IcoClose">M4.5,4.5 L11.5,11.5 M11.5,4.5 L4.5,11.5</Geometry>
         <Geometry x:Key="IcoInfo">M1.5,8 A6.5,6.5 0 1 1 14.5,8 A6.5,6.5 0 1 1 1.5,8 Z M8,7.4 L8,11.2 M8,4.9 L8,4.95</Geometry>

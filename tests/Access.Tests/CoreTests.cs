@@ -65,6 +65,14 @@ public class ParsingTests
     }
 
     [Fact]
+    public void ServerList_keeps_windscribes_order()
+    {
+        static string Country(string name) => $$"""{"name":"{{name}}","groups":[{"city":"c","hosts":[{"hostname":"h"}]}]}""";
+        var locs = ServerListParser.Parse(JsonNode.Parse($"[{Country("US East")},{Country("Canada West")},{Country("Austria")},{Country("Albania")}]"));
+        Assert.Equal(new[] { "US East", "Canada West", "Austria", "Albania" }, locs.Select(l => l.Name));
+    }
+
+    [Fact]
     public void Session_parses_strings_and_numbers()
     {
         var s = SessionInfo.FromJson(JsonNode.Parse("""{"session_auth_hash":"h","username":"u","is_premium":"1","loc_hash":"lh","traffic_used":"1024","traffic_max":-1}"""));
@@ -154,6 +162,10 @@ public class SingBoxConfigTests
         Assert.All(slots, o => Assert.Equal("slot-secret", o["password"]!.GetValue<string>()));
         var rules = n["route"]!["rules"]!.AsArray();
         Assert.Contains(rules, r => r!["network"]?.GetValue<string>() == "udp" && r["action"]!.GetValue<string>() == "reject");
+        // DNS on any UDP port is still recognised and hijacked, and nothing but 443 waits to be looked into.
+        var sniffs = rules.Where(r => r!["action"]!.GetValue<string>() == "sniff").ToList();
+        Assert.Contains(sniffs, r => r!["network"]!.GetValue<string>() == "udp" && r["port"] == null && r["sniffer"]![0]!.GetValue<string>() == "dns");
+        Assert.All(sniffs.Where(r => r!["network"]!.GetValue<string>() == "tcp"), r => Assert.Equal(443, r!["port"]!.GetValue<int>()));
         // The upstream engines' own connections to Windscribe go direct instead of looping into the tunnel.
         var engineRule = rules.Single(r => r!["process_path_regex"] != null)!;
         Assert.Equal("direct", engineRule["outbound"]!.GetValue<string>());
@@ -175,6 +187,8 @@ public class SingBoxConfigTests
         Assert.Equal("h1.totallyacdn.com", http["tls"]!["server_name"]!.GetValue<string>());
         Assert.Equal("203.0.113.1", http["server"]!.GetValue<string>());
         Assert.Null(n["dns"]);
+        // Its own connections use the physical adapter, not the tunnel the front has up.
+        Assert.True(n["route"]!["auto_detect_interface"]!.GetValue<bool>());
     }
 
     public static TheoryData<string, string> Configs() => new()
@@ -312,6 +326,7 @@ public class HostSelectionTests
     }
 }
 
+[Collection("Language")]
 public class ServerSortTests
 {
     sealed record Server(string Name, int? Ping, int Index);

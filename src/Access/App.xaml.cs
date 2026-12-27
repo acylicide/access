@@ -28,6 +28,9 @@ public partial class App : Application
         Views.ThemeManager.Initialize(
             ViewModels.MainViewModel.ReadSettings().TryGetValue("theme", out var theme) && Enum.IsDefined(typeof(Views.ThemeMode), theme)
                 ? (Views.ThemeMode)theme : Views.ThemeMode.System);
+        Core.Localization.Loc.SetLanguage(
+            ViewModels.MainViewModel.ReadSettings().TryGetValue("language", out var language) && Enum.IsDefined(typeof(Core.Localization.AppLanguage), language)
+                ? (Core.Localization.AppLanguage)language : Core.Localization.AppLanguage.System);
 #if DEBUG
         // Dev aid: render every flag to one PNG and exit (see Views/FlagSheet.cs).
         if (e.Args is ["--flag-sheet", var sheetPath])
@@ -41,9 +44,10 @@ public partial class App : Application
         if (e.Args is ["--ui-demo"]) { Views.UiPreview.Demo(); return; }
         // Dev aid: play every transition on screen and write frame timings (Views/UiPreview.cs).
         if (e.Args is ["--ui-bench", var benchFile]) { Views.UiPreview.Bench(benchFile); return; }
-        if (e.Args is ["--ui-preview", var previewFolder])
+        if (e.Args is ["--ui-preview", var previewFolder, .. var previewOnly])
         {
-            Views.UiPreview.Run(previewFolder);
+            if (previewOnly is [var code, ..]) Core.Localization.Loc.SetLanguage(Enum.Parse<Core.Localization.AppLanguage>(code));
+            Views.UiPreview.Run(previewFolder, previewOnly is [_, var only] ? [Enum.Parse<Views.ThemeMode>(only)] : [Views.ThemeMode.Light, Views.ThemeMode.Dark]);
             Shutdown();
             return;
         }
@@ -93,9 +97,8 @@ public partial class App : Application
     {
         AppLog.Write("ERROR: unhandled exception: " + e.Exception);
         e.Handled = true;
-        MessageBox.Show(
-            $"Something went wrong:\n\n{e.Exception.GetBaseException().Message}\n\n" +
-            $"Details were saved to {AppLog.FilePath}. Open Troubleshoot → Copy diagnostics to share them.",
+        Views.Dialog.Show(null,
+            Core.Localization.Loc.F($"Something went wrong:\n\n{e.Exception.GetBaseException()}\n\nDetails were saved to {AppLog.FilePath}. Open Troubleshoot → Copy diagnostics to share them."),
             "Access", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 

@@ -36,21 +36,21 @@
 
                 <!-- top bar: tools on the left, theme / sign out / account on the right -->
                 <StackPanel Orientation="Horizontal" Margin="12,12,0,0" VerticalAlignment="Top" HorizontalAlignment="Left">
-                    <Button Style="{StaticResource IconBtn}" Command="{Binding ToggleLogCommand}" ToolTip="Troubleshoot">
+                    <Button Style="{StaticResource IconBtn}" Command="{Binding ToggleLogCommand}" ToolTip="{v:Tr 'Troubleshoot'}">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource IcoPulse}"/>
                     </Button>
                     <Button x:Name="ResetBtn" Style="{StaticResource IconBtn}" Margin="2,0,0,0" Command="{Binding ResetNetworkCommand}"
-                            ToolTip="Reset network: stops the tunnel and flushes the DNS cache">
+                            ToolTip="{v:Tr 'Reset network: stops the tunnel and flushes the DNS cache'}">
                         <Grid>
                             <Path x:Name="ResetIcon" Style="{StaticResource Icon}" Data="{StaticResource IcoReset}" RenderTransformOrigin="0.5,0.5">
                                 <Path.RenderTransform><RotateTransform x:Name="ResetSpin"/></Path.RenderTransform>
                             </Path>
-                            <Path x:Name="ResetDone" Style="{StaticResource Icon}" Data="{StaticResource IcoCheck}" Opacity="0" Stroke="{DynamicResource Ok}"/>
+                            <Path x:Name="ResetDone" Style="{StaticResource Icon}" Data="{StaticResource IcoCheck}" FlowDirection="LeftToRight" Opacity="0" Stroke="{DynamicResource Ok}"/>
                         </Grid>
                     </Button>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,12,92,0" VerticalAlignment="Top" HorizontalAlignment="Right">
-                    <Button x:Name="ThemeBtn" Style="{StaticResource IconBtn}" Click="Theme_Click" ToolTip="Light or dark">
+                    <Button x:Name="ThemeBtn" Style="{StaticResource IconBtn}" Click="Theme_Click">
                         <Grid>
                             <Path x:Name="SunIcon" Style="{StaticResource Icon}" Data="{StaticResource IcoSun}" RenderTransformOrigin="0.5,0.5">
                                 <Path.RenderTransform><RotateTransform x:Name="SunSpin"/></Path.RenderTransform>
@@ -60,10 +60,10 @@
                             </Path>
                         </Grid>
                     </Button>
-                    <Button Style="{StaticResource IconBtn}" Margin="2,0,0,0" Command="{Binding SignOutCommand}" ToolTip="Sign out">
+                    <Button Style="{StaticResource IconBtn}" Margin="2,0,0,0" Command="{Binding SignOutCommand}" ToolTip="{v:Tr 'Sign out'}">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource IcoSignOut}"/>
                     </Button>
-                    <Button x:Name="AvatarBtn" Style="{StaticResource IconBtn}" Margin="2,0,0,0" Click="Info_Click" ToolTip="Account">
+                    <Button x:Name="AvatarBtn" Style="{StaticResource IconBtn}" Margin="2,0,0,0" Click="Info_Click" ToolTip="{v:Tr 'Account'}">
                         <Grid Width="24" Height="24">
                             <Ellipse Fill="{DynamicResource SurfaceMuted}" Stroke="{DynamicResource Border}" StrokeThickness="1"/>
                             <TextBlock Text="{Binding Initial}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Text}"
@@ -80,7 +80,7 @@
                     </TextBlock>
                     <TextBlock Text="{Binding Subtitle}" Foreground="{DynamicResource Muted}" FontSize="12.5" TextAlignment="Center"
                                TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" LineHeight="18"/>
-                    <StackPanel x:Name="Rates" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0" Opacity="0">
+                    <StackPanel x:Name="Rates" Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Center" Margin="0,10,0,0" Opacity="0">
                         <TextBlock Foreground="{DynamicResource TextSecondary}" FontSize="12">
                             <Run Text="↓" Foreground="{DynamicResource Muted}"/> <Run Text="{Binding DownRate, Mode=OneWay}"/>
                         </TextBlock>
@@ -95,14 +95,14 @@
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="SwitchBtn" Style="{StaticResource Primary}" Height="46" Width="0" Padding="0" Opacity="0"
                                 v:Look.Radius="23" FontSize="14" Command="{Binding SwitchCommand}" ToolTip="{Binding SwitchToolTip}">
-                            <TextBlock Text="Switch" TextTrimming="None"/>
+                            <TextBlock Text="{v:Tr 'Switch'}" TextTrimming="None"/>
                         </Button>
                         <Grid x:Name="SwitchGap" Width="0"/>
                         <Grid>
                             <Button x:Name="ConnectBtn" Style="{StaticResource Primary}" Height="46" Width="172" v:Look.Radius="23" FontSize="14"
-                                    Command="{Binding ToggleConnectCommand}" Content="Connect"/>
+                                    Command="{Binding ToggleConnectCommand}" Content="{v:Tr 'Connect'}"/>
                             <Button x:Name="DisconnectBtn" Height="46" Width="172" v:Look.Radius="23" FontSize="14" Opacity="0" IsHitTestVisible="False"
-                                    Command="{Binding ToggleConnectCommand}" Content="Disconnect"/>
+                                    Command="{Binding ToggleConnectCommand}" Content="{v:Tr 'Disconnect'}"/>
                         </Grid>
                     </StackPanel>
                 </Grid>
@@ -116,15 +116,24 @@
                     <StackPanel Orientation="Horizontal">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource IcoBack}" Margin="0,0,4,0"/>
                         <Grid>
-                            <TextBlock x:Name="HeaderBack" Text="Servers" FontWeight="Medium" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="HeaderCountry" FontWeight="Medium" VerticalAlignment="Center" Opacity="0"/>
+                            <TextBlock x:Name="HeaderBack" Text="{v:Tr 'Servers'}" FontWeight="Medium" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="HeaderCountry" FontWeight="Medium" VerticalAlignment="Center" MaxWidth="118" TextTrimming="CharacterEllipsis" Opacity="0"/>
                         </Grid>
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource IconBtn}" HorizontalAlignment="Right" Margin="0,12,92,0" VerticalAlignment="Top"
-                        Command="{Binding RefreshPingsCommand}" ToolTip="Measure ping again">
-                    <Path Style="{StaticResource Icon}" Data="{StaticResource IcoRefresh}"/>
-                </Button>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,92,0" VerticalAlignment="Top">
+                    <!-- how the wheel is ordered; each click moves on to the next order -->
+                    <Button x:Name="SortBtn" Style="{StaticResource Ghost}" Height="32" Padding="8,0" v:Look.Radius="12" Command="{Binding NextSortCommand}"
+                            ToolTip="{v:Tr 'Order of the list: A–Z, lowest ping first, or Windscribe’s own order (by region). Click for the next one.'}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Data="{StaticResource IcoSort}" Margin="0,0,5,0"/>
+                            <TextBlock Text="{Binding SortText}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IconBtn}" Command="{Binding RefreshPingsCommand}" ToolTip="{v:Tr 'Measure ping again'}">
+                        <Path Style="{StaticResource Icon}" Data="{StaticResource IcoRefresh}"/>
+                    </Button>
+                </StackPanel>
             </Grid>
 
             <!-- ===================== account info ===================== -->
@@ -148,10 +157,10 @@
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="ToastText" TextWrapping="Wrap" FontSize="12.5" LineHeight="17" MaxHeight="52" TextTrimming="CharacterEllipsis"/>
                         <Button x:Name="ToastDetails" Style="{StaticResource Ghost}" Height="24" Padding="0" HorizontalAlignment="Left" Margin="0,4,0,0"
-                                FontSize="12" Content="Show details" Click="ToastDetails_Click" Visibility="Collapsed"/>
+                                FontSize="12" Content="{v:Tr 'Show details'}" Click="ToastDetails_Click" Visibility="Collapsed"/>
                     </StackPanel>
                     <Button Grid.Column="2" Style="{StaticResource IconBtn}" Width="26" Height="26" VerticalAlignment="Top" Margin="6,-4,0,0"
-                            Click="ToastClose_Click" ToolTip="Dismiss">
+                            Click="ToastClose_Click" ToolTip="{v:Tr 'Dismiss'}">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}"/>
                     </Button>
                 </Grid>
@@ -160,10 +169,10 @@
             <!-- ===================== window buttons (every screen) ===================== -->
             <StackPanel x:Name="WindowButtons" Orientation="Horizontal" Margin="0,12,12,0" VerticalAlignment="Top" HorizontalAlignment="Right">
                 <Rectangle Width="1" Height="16" Fill="{DynamicResource Border}" Margin="0,0,9,0" x:Name="WindowButtonsRule"/>
-                <Button Style="{StaticResource IconBtn}" Click="Minimize_Click" ToolTip="Minimize">
+                <Button Style="{StaticResource IconBtn}" Click="Minimize_Click" ToolTip="{v:Tr 'Minimize'}">
                     <Path Style="{StaticResource Icon}" Data="{StaticResource IcoMinimize}"/>
                 </Button>
-                <Button Style="{StaticResource IconBtn}" Margin="2,0,0,0" Click="Close_Click" ToolTip="Close to the tray">
+                <Button Style="{StaticResource IconBtn}" Margin="2,0,0,0" Click="Close_Click" ToolTip="{v:Tr 'Close to the tray'}">
                     <Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}"/>
                 </Button>
             </StackPanel>

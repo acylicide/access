@@ -37,6 +37,7 @@ public static class LatencyProbe
             if (ms is int m && (best == null || m < best)) best = m;
             else if (ms == null && best == null && i == 0) return null; // unreachable: don't wait for more timeouts
         }
+        if (best is int ping) KnownAddresses.RememberPing(hostname, ping);
         return best;
     }
 

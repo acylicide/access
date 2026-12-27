@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using Access.Core.Localization;
 
 namespace Access.Views;
 
@@ -111,14 +112,14 @@ public sealed class TrayIcon : IDisposable
         int cmd;
         try
         {
-            AppendMenu(menu, MF_STRING, CmdOpen, "&Open Access");
+            AppendMenu(menu, MF_STRING, CmdOpen, Loc.T("&Open Access"));
             AppendMenu(menu, MF_SEPARATOR, 0, null);
-            AppendMenu(menu, MF_STRING, CmdQuit, "&Quit");
+            AppendMenu(menu, MF_STRING, CmdQuit, Loc.T("&Quit"));
             SetMenuDefaultItem(menu, CmdOpen, 0);
             // Without the foreground call the menu doesn't close when the user clicks elsewhere, and
             // without the WM_NULL it can fail to open the next time (KB135788).
             SetForegroundWindow(_hwnd);
-            cmd = TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, x, y, _hwnd, IntPtr.Zero);
+            cmd = TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY | (Loc.IsRightToLeft ? TPM_LAYOUTRTL : 0), x, y, _hwnd, IntPtr.Zero);
             PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
         }
         finally { DestroyMenu(menu); }
@@ -167,7 +168,7 @@ public sealed class TrayIcon : IDisposable
     const int WS_EX_TOOLWINDOW = 0x80;
     const int MSGFLT_ALLOW = 1;
     const int MF_STRING = 0x0, MF_SEPARATOR = 0x800;
-    const int TPM_RIGHTBUTTON = 0x2, TPM_NONOTIFY = 0x80, TPM_RETURNCMD = 0x100;
+    const int TPM_RIGHTBUTTON = 0x2, TPM_NONOTIFY = 0x80, TPM_RETURNCMD = 0x100, TPM_LAYOUTRTL = 0x8000;
     static readonly IntPtr IDI_APPLICATION = new(32512);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

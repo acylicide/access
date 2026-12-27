@@ -6,12 +6,12 @@
          and the app version. It opens as a circle growing out of the account button. -->
     <Grid Background="{DynamicResource Card}">
         <Button Style="{StaticResource IconBtn}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,12,0,0"
-                Click="Back_Click" ToolTip="Back">
+                Click="Back_Click" ToolTip="{v:Tr 'Back'}">
             <Path Style="{StaticResource Icon}" Data="{StaticResource IcoBack}"/>
         </Button>
-        <TextBlock Text="Account" FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,19,0,0"/>
+        <TextBlock Text="{v:Tr 'Account'}" FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,19,0,0"/>
 
-        <StackPanel x:Name="Body" Margin="24,62,24,0" VerticalAlignment="Top">
+        <StackPanel x:Name="Body" Margin="24,56,24,0" VerticalAlignment="Top">
             <StackPanel.RenderTransform><TranslateTransform x:Name="BodyShift"/></StackPanel.RenderTransform>
 
             <!-- who -->
@@ -30,17 +30,17 @@
                         <Border Style="{StaticResource Badge}">
                             <TextBlock Text="{Binding PlanText}" FontWeight="Medium"/>
                         </Border>
-                        <TextBlock Text="Signed in" Foreground="{DynamicResource Muted}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{v:Tr 'Signed in'}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </StackPanel>
             </Grid>
 
             <!-- data -->
             <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="18"
-                    Padding="16,14" Margin="0,20,0,0">
+                    Padding="16,14" Margin="0,16,0,0">
                 <StackPanel>
                     <Grid>
-                        <TextBlock Text="Data used this month" Foreground="{DynamicResource Muted}" FontSize="12"/>
+                        <TextBlock Text="{v:Tr 'Data used this month'}" Foreground="{DynamicResource Muted}" FontSize="12"/>
                         <TextBlock Text="{Binding UsageDetail}" Foreground="{DynamicResource Muted}" FontSize="12" HorizontalAlignment="Right"/>
                     </Grid>
                     <TextBlock Text="{Binding UsageText}" FontSize="20" FontWeight="SemiBold" Margin="0,6,0,0"/>
@@ -50,8 +50,8 @@
                         <Border x:Name="UsageFill" Background="{DynamicResource Text}" CornerRadius="3" HorizontalAlignment="Left" Width="0"/>
                     </Grid>
                     <Grid Margin="0,12,0,0">
-                        <TextBlock Text="This session" Foreground="{DynamicResource Muted}" FontSize="12"/>
-                        <TextBlock HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource TextSecondary}">
+                        <TextBlock Text="{v:Tr 'This session'}" Foreground="{DynamicResource Muted}" FontSize="12"/>
+                        <TextBlock HorizontalAlignment="Right" FlowDirection="LeftToRight" FontSize="12" Foreground="{DynamicResource TextSecondary}">
                             <Run Text="↓" Foreground="{DynamicResource Muted}"/> <Run Text="{Binding SessionDown, Mode=OneWay, TargetNullValue=—, FallbackValue=—}"/>
                             <Run Text="   ↑" Foreground="{DynamicResource Muted}"/> <Run Text="{Binding SessionUp, Mode=OneWay}"/>
                         </TextBlock>
@@ -60,22 +60,28 @@
             </Border>
 
             <!-- appearance -->
-            <Grid Margin="0,18,0,0">
-                <TextBlock Text="Appearance" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center"/>
+            <Grid Margin="0,14,0,0">
+                <TextBlock Text="{v:Tr 'Appearance'}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center"/>
                 <Border Style="{StaticResource Segmented}" HorizontalAlignment="Right" Padding="2">
                     <Grid v:Segmented.Pill="{Binding ElementName=themePill}">
                         <Border x:Name="themePill" Style="{StaticResource SegPill}"/>
                         <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="ThemeSystem" Content="System" Style="{StaticResource SegItem}" Height="28" GroupName="theme" Checked="Theme_Checked"/>
-                            <RadioButton x:Name="ThemeLight" Content="Light" Style="{StaticResource SegItem}" Height="28" GroupName="theme" Checked="Theme_Checked"/>
-                            <RadioButton x:Name="ThemeDark" Content="Dark" Style="{StaticResource SegItem}" Height="28" GroupName="theme" Checked="Theme_Checked"/>
+                            <RadioButton x:Name="ThemeSystem" Content="{v:Tr 'System'}" Style="{StaticResource SegItem}" Height="28" GroupName="theme" Checked="Theme_Checked"/>
+                            <RadioButton x:Name="ThemeLight" Content="{v:Tr 'Light'}" Style="{StaticResource SegItem}" Height="28" GroupName="theme" Checked="Theme_Checked"/>
+                            <RadioButton x:Name="ThemeDark" Content="{v:Tr 'Dark'}" Style="{StaticResource SegItem}" Height="28" GroupName="theme" Checked="Theme_Checked"/>
                         </StackPanel>
                     </Grid>
                 </Border>
             </Grid>
+
+            <!-- language -->
+            <Grid Margin="0,8,0,0">
+                <TextBlock Text="{v:Tr Language}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center"/>
+                <v:LanguageSwitch HorizontalAlignment="Right"/>
+            </Grid>
         </StackPanel>
 
         <TextBlock Text="{Binding VersionText}" Foreground="{DynamicResource Muted}" FontSize="12" HorizontalAlignment="Center"
-                   VerticalAlignment="Bottom" Margin="0,0,0,20"/>
+                   VerticalAlignment="Bottom" Margin="0,0,0,14"/>
     </Grid>
 </UserControl>

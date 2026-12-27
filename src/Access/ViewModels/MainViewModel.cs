@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Data;
+using Access.Core.Localization;
 using Access.Core.Storage;
 using Access.Core.Tunnel;
 using Access.Core.Windscribe;
@@ -28,8 +29,8 @@ public sealed class MainViewModel : Observable, IDisposable
     // ---------- bindable state ----------
     bool _signedIn, _busy, _edgeWarning, _showLog, _bannerIsError, _noMatches, _resettingNetwork;
     int _troubleshootTab;
-    string _username = "", _signInError = "", _statusText = IdleText, _exitText = "", _upText = "", _downText = "",
-           _accountText = "", _filter = "", _banner = "", _lastError = "", _diagnosticsText = "", _engineLogText = "";
+    string _username = "", _signInError = "", _upText = "", _downText = "",
+           _filter = "", _banner = "", _lastError = "", _diagnosticsText = "", _engineLogText = "";
     string? _engineVersion;
     CaptchaChallenge? _captcha;
     TunnelStatus _status = TunnelStatus.Disconnected;
@@ -62,7 +63,7 @@ public sealed class MainViewModel : Observable, IDisposable
             OnPropertyChanged(nameof(Subtitle));
         }
     }
-    public string StatusTitle => Status switch
+    public string StatusTitle => Loc.T(Status switch
     {
         TunnelStatus.Connected => "Protected",
         TunnelStatus.Connecting => "Connecting…",
@@ -72,10 +73,10 @@ public sealed class MainViewModel : Observable, IDisposable
         TunnelStatus.Switching => "Switching…",
         TunnelStatus.Error => "Couldn't Connect",
         _ => "Not Connected",
-    };
+    });
     /// <summary>Tunnel is up or being brought up (kill switch engaged).</summary>
     public bool IsActive => Status is TunnelStatus.Connected or TunnelStatus.Connecting or TunnelStatus.Reconnecting or TunnelStatus.NotProtected or TunnelStatus.Switching;
-    public string ConnectButtonText => IsActive ? "Disconnect" : "Connect";
+    public string ConnectButtonText => Loc.T(IsActive ? "Disconnect" : "Connect");
     /// <summary>The status card's bottom glow: green when connected, amber while reconnecting (colour is picked in the view).</summary>
     public bool ShowGlow => Status is TunnelStatus.Connected or TunnelStatus.Reconnecting or TunnelStatus.Switching;
     /// <summary>0 off, 1 working, 2 connected, 3 blocked/problem, 4 NOT protected.</summary>
@@ -87,19 +88,21 @@ public sealed class MainViewModel : Observable, IDisposable
         TunnelStatus.NotProtected => 4,
         _ => 0,
     };
-    const string IdleText = "Pick a server and connect to send every app on this PC through Windscribe.";
-    public string StatusText { get => _statusText; set { if (Set(ref _statusText, value)) OnPropertyChanged(nameof(Subtitle)); } }
-    public string ExitText { get => _exitText; set { if (Set(ref _exitText, value)) OnPropertyChanged(nameof(Subtitle)); } }
+    // Kept untranslated, so changing the language also changes a line that is already showing.
+    FormattableString _statusNote = $"Pick a server and connect to send every app on this PC through Windscribe.";
+    FormattableString? _exitNote;
+    public FormattableString StatusNote { get => _statusNote; set { _statusNote = value; OnPropertyChanged(nameof(Subtitle)); } }
+    /// <summary>Where traffic exits: the public IP and place (null while there is nothing to say).</summary>
+    public FormattableString? ExitNote { get => _exitNote; set { _exitNote = value; OnPropertyChanged(nameof(Subtitle)); } }
     public string UpText { get => _upText; set => Set(ref _upText, value); }
     public string DownText { get => _downText; set => Set(ref _downText, value); }
-    public string AccountText { get => _accountText; set => Set(ref _accountText, value); }
 
     // ----- compact main screen and info screen -----
     string _upRate = "", _downRate = "", _sessionDown = "—", _sessionUp = "—", _planText = "", _usageText = "", _usageDetail = "";
     double _usageFraction;
     bool _usageUnlimited, _usageKnown;
     /// <summary>The line under the status title: where traffic exits while connected, otherwise what's going on.</summary>
-    public string Subtitle => IsActive && ExitText.Length > 0 ? ExitText : StatusText;
+    public string Subtitle => Loc.F(IsActive && ExitNote != null ? ExitNote : StatusNote);
     public string UpRate { get => _upRate; set => Set(ref _upRate, value); }
     public string DownRate { get => _downRate; set => Set(ref _downRate, value); }
     public string SessionDown { get => _sessionDown; set => Set(ref _sessionDown, value); }
@@ -117,7 +120,7 @@ public sealed class MainViewModel : Observable, IDisposable
     public string Banner { get => _banner; set { if (Set(ref _banner, value) && value.Length == 0) BannerIsError = false; } }
     public bool BannerIsError { get => _bannerIsError; set => Set(ref _bannerIsError, value); }
     public bool ResettingNetwork { get => _resettingNetwork; set { if (Set(ref _resettingNetwork, value)) OnPropertyChanged(nameof(ResetNetworkLabel)); } }
-    public string ResetNetworkLabel => ResettingNetwork ? "Resetting…" : "Reset network";
+    public string ResetNetworkLabel => Loc.T(ResettingNetwork ? "Resetting…" : "Reset network");
     /// <summary>The Troubleshoot panel (activity log, engine log, diagnostics) is open.</summary>
     public bool ShowLog { get => _showLog; set => Set(ref _showLog, value); }
     /// <summary>0 activity, 1 engine log, 2 diagnostics.</summary>
@@ -137,13 +140,17 @@ public sealed class MainViewModel : Observable, IDisposable
     }
     void UpdateNoMatches() => NoMatches = Locations.Count > 0 && LocationsView.IsEmpty;
 
-    ServerSortMode _sortMode;
+    ServerSortMode _sortMode = ServerSortMode.NameAscending;
     /// <summary>Order of the server list (countries, and the cities inside each). Remembered between runs.</summary>
     public ServerSortMode SortMode
     {
         get => _sortMode;
-        set { if (Set(ref _sortMode, value)) { ApplySort(); SaveSetting("sortMode", (int)value); } }
+        set { if (Set(ref _sortMode, value)) { OnPropertyChanged(nameof(SortText)); ApplySort(); SaveSetting("sortMode", (int)value); } }
     }
+    public string SortText => Loc.T(SortMode switch { ServerSortMode.Ping => "Ping", ServerSortMode.Default => "Windscribe", _ => "A–Z" });
+
+    /// <summary>The server list was put in order again: the order changed, or it is by ping and there are new pings.</summary>
+    public event Action? Sorted;
 
     public DataCenterItem? Selected
     {
@@ -199,19 +206,20 @@ public sealed class MainViewModel : Observable, IDisposable
     /// <summary>Connected, and a different server is picked in the list: offer to move the tunnel there.</summary>
     public bool ShowSwitch => IsActive && Status != TunnelStatus.Connecting && Selected != null && Selected.Model.Id != ActiveTarget?.DataCenterId;
     public string SwitchToolTip => Selected == null ? "" :
-        $"Move the tunnel to {Selected.Parent.Name} – {Selected.Name}. It stays up while it switches, so nothing goes out unprotected.";
+        Loc.F($"Move the tunnel to {TargetFor(Selected).Place}. It stays up while it switches, so nothing goes out unprotected.");
 
     // The server box: the server in use while connected, otherwise the one picked in the list.
     // Windows fonts have no flag glyphs; the view turns the country code into a bundled flag image.
     public string ServerCountry => ActiveTarget?.CountryCode ?? Selected?.Parent.CountryCode ?? "";
-    public string ServerText => ActiveTarget is { } t ? $"{t.LocationName} – {t.DataCenterName}"
-        : Selected == null ? "Select a server" : $"{Selected.Parent.Name} – {Selected.Name}";
+    public string ServerText => ActiveTarget is { } t ? t.Place.Localized()
+        : Selected == null ? Loc.T("Choose a server") : $"{Selected.Parent.Name} – {Selected.Name}";
 
     // ---------- commands ----------
     public RelayCommand SignInCommand { get; }
     public RelayCommand ToggleConnectCommand { get; }
     public RelayCommand SwitchCommand { get; }
     public RelayCommand RefreshPingsCommand { get; }
+    public RelayCommand NextSortCommand { get; }
     public RelayCommand SignOutCommand { get; }
     public RelayCommand ResetNetworkCommand { get; }
     public RelayCommand ToggleLogCommand { get; }
@@ -228,7 +236,7 @@ public sealed class MainViewModel : Observable, IDisposable
         _tunnel.Log += AppendLog;
         AppLog.SetRedactor(RedactSecrets);
         AppLog.Changed += () => Ui(() => OnPropertyChanged(nameof(LogText)));
-        _tunnel.StatusChanged += (s, m) => Ui(() => { if (ShowLog) RefreshTroubleshoot(); Status = s; if (m != null) StatusText = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { _activeTarget = null; ExitText = ""; UpText = DownText = UpRate = DownRate = ""; EdgeWarning = false; } });
+        _tunnel.StatusChanged += (s, m) => Ui(() => { if (ShowLog) RefreshTroubleshoot(); Status = s; if (m != null) StatusNote = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { _activeTarget = null; ExitNote = null; UpText = DownText = UpRate = DownRate = ""; EdgeWarning = false; } });
         _tunnel.Traffic += t => Ui(() =>
         {
             UpText = $"↑ {Rate(t.UploadPerSec)}   ({Size(t.UploadTotal)})";
@@ -247,11 +255,18 @@ public sealed class MainViewModel : Observable, IDisposable
             || l.DataCenters.Any(d => d.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)));
         if (ReadSettings().TryGetValue("sortMode", out var sort) && Enum.IsDefined(typeof(ServerSortMode), sort))
             _sortMode = (ServerSortMode)sort;
+        Loc.Changed += OnLanguageChanged;
 
         SignInCommand = new RelayCommand(p => SignInAsync(p as string ?? ""), _ => !Busy);
         ToggleConnectCommand = new RelayCommand(_ => ToggleConnectAsync(), _ => SignedIn && (IsActive || Selected != null) && Status != TunnelStatus.Disconnecting);
         SwitchCommand = new RelayCommand(_ => SwitchAsync(), _ => SignedIn && ShowSwitch && Status is TunnelStatus.Connected or TunnelStatus.Reconnecting);
         RefreshPingsCommand = new RelayCommand(_ => MeasurePingsAsync());
+        NextSortCommand = new RelayCommand(() => SortMode = SortMode switch
+        {
+            ServerSortMode.Ping => ServerSortMode.Default,
+            ServerSortMode.Default => ServerSortMode.NameAscending,
+            _ => ServerSortMode.Ping,
+        });
         SignOutCommand = new RelayCommand(_ => SignOutAsync());
         ResetNetworkCommand = new RelayCommand(_ => ResetNetworkAsync());
         ToggleLogCommand = new RelayCommand(() => { ShowLog = !ShowLog; if (ShowLog) RefreshTroubleshoot(); });
@@ -271,8 +286,8 @@ public sealed class MainViewModel : Observable, IDisposable
         if (_stored == null)
         {
             // A tunnel may still be running from before (e.g. secrets cleared). Don't leave the user stuck.
-            if (_tunnel.HasOrphanedEngine() && MessageBox.Show(
-                    "A tunnel from an earlier session is still running, so traffic is still going through Windscribe (or blocked).\n\nStop it now and restore your normal connection?",
+            if (_tunnel.HasOrphanedEngine() && Views.Dialog.Show(null,
+                    Loc.T("A tunnel from an earlier session is still running, so traffic is still going through Windscribe (or blocked).\n\nStop it now and restore your normal connection?"),
                     "Access", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 await _tunnel.StopOrphanedEngineAsync();
             return;
@@ -281,7 +296,7 @@ public sealed class MainViewModel : Observable, IDisposable
         SignedIn = true;
         var creds = new ProxyCredentials(_stored.ProxyUsername, _stored.ProxyPassword);
         if (_tunnel.TryReattach(creds))
-            Banner = "The tunnel was still running from last time, so you stayed protected. Disconnect to restore normal internet.";
+            Banner = Loc.T("The tunnel was still running from last time, so you stayed protected. Disconnect to restore normal internet.");
         await LoadAccountAsync();
     }
 
@@ -306,9 +321,9 @@ public sealed class MainViewModel : Observable, IDisposable
         catch (WindscribeApiException ex) when (IsSessionInvalid(ex))
         {
             AppendLog("Session expired: " + ex.Message);
-            if (!IsActive) { _secrets.Clear(); SignedIn = false; SignInError = "Your session expired. Please sign in again."; }
+            if (!IsActive) { _secrets.Clear(); SignedIn = false; SignInError = Loc.T("Your session expired. Please sign in again."); }
         }
-        catch (Exception ex) { ReportError("Couldn't reach Windscribe: " + ex.Message); }
+        catch (Exception ex) { ReportError($"Couldn't reach Windscribe: {ex}"); }
         finally { Busy = false; }
     }
 
@@ -320,7 +335,7 @@ public sealed class MainViewModel : Observable, IDisposable
     async Task SignInAsync(string password)
     {
         SignInError = "";
-        if (string.IsNullOrWhiteSpace(Username) || password.Length == 0) { SignInError = "Enter your Windscribe username and password."; return; }
+        if (string.IsNullOrWhiteSpace(Username) || password.Length == 0) { SignInError = Loc.T("Enter your Windscribe username and password."); return; }
         Busy = true;
         try
         {
@@ -333,7 +348,7 @@ public sealed class MainViewModel : Observable, IDisposable
             }
             await FinishSignInAsync(Username.Trim(), password, tok.Token, null, null);
         }
-        catch (Exception ex) { SignInError = ex.Message; AppendLog("Sign-in failed: " + ex.Message); Busy = false; }
+        catch (Exception ex) { SignInError = Loc.F($"{ex}"); AppendLog("Sign-in failed: " + ex.Message); Busy = false; }
     }
 
     /// <summary>Called by the captcha control when the user releases the slider.</summary>
@@ -342,7 +357,7 @@ public sealed class MainViewModel : Observable, IDisposable
         if (_pendingLogin is not { } p) return;
         Captcha = null;
         try { await FinishSignInAsync(p.User, p.Pass, p.Token, solution, trail); }
-        catch (Exception ex) { SignInError = ex.Message + " — try again."; AppendLog("Sign-in (puzzle) failed: " + ex.Message); Busy = false; }
+        catch (Exception ex) { SignInError = Loc.F($"{ex} — try again."); AppendLog("Sign-in (puzzle) failed: " + ex.Message); Busy = false; }
         finally { _pendingLogin = null; }
     }
 
@@ -385,18 +400,21 @@ public sealed class MainViewModel : Observable, IDisposable
         if (Selected == null || _stored == null) return;
         try
         {
-            var creds = await ProxyCredentialsAsync();
             var dc = Selected;
             SaveSelection(dc.Model.Id);
             _activeTarget = TargetFor(dc);
+            Status = TunnelStatus.Connecting;
+            StatusNote = $"Connecting to {_activeTarget.Place}…";
+            // Bounded: where Windscribe's API is blocked it can take most of a minute to give up, and the saved ones usually work.
+            var creds = await ProxyCredentialsAsync(TimeSpan.FromSeconds(4));
             await _tunnel.ConnectAsync(_activeTarget, creds);
         }
         catch (Exception ex)
         {
             await _tunnel.DisconnectAsync();
             Status = TunnelStatus.Error;
-            StatusText = "The reason is shown below. Troubleshoot has the full log.";
-            ReportError("Connect failed: " + ex.Message);
+            StatusNote = $"The reason is shown below. Troubleshoot has the full log.";
+            ReportError($"Connect failed: {ex}");
         }
     }
 
@@ -417,7 +435,7 @@ public sealed class MainViewModel : Observable, IDisposable
         }
         catch (OperationCanceledException) { AppendLog("Server switch cancelled."); }   // e.g. Disconnect pressed meanwhile
         // The tunnel is still up on the previous server (or still blocked, if that one is down).
-        catch (Exception ex) { ReportError("Couldn't switch servers: " + ex.Message); }
+        catch (Exception ex) { ReportError($"Couldn't switch servers: {ex}"); }
         finally
         {
             OnPropertyChanged(nameof(ServerCountry)); OnPropertyChanged(nameof(ServerText)); OnPropertyChanged(nameof(ShowSwitch));
@@ -425,7 +443,7 @@ public sealed class MainViewModel : Observable, IDisposable
     }
 
     static ConnectTarget TargetFor(DataCenterItem dc) =>
-        new(dc.Parent.Name, dc.Parent.CountryCode, dc.Model.Id, dc.Name, dc.Model.TunnelHostnames);
+        new(dc.Parent.Model.Name, dc.Parent.CountryCode, dc.Model.Id, dc.Name, dc.Model.TunnelHostnames);
 
     /// <summary>Fresh proxy credentials (they can rotate); the saved ones if Windscribe can't be reached.</summary>
     async Task<ProxyCredentials> ProxyCredentialsAsync(TimeSpan? timeout = null)
@@ -443,11 +461,11 @@ public sealed class MainViewModel : Observable, IDisposable
 
     async Task RefreshExitAsync()
     {
-        ExitText = "Checking your public IP…";
+        ExitNote = $"Checking your public IP…";
         var info = await _tunnel.GetExitInfoAsync();
         if (info != null) AppendLog($"Public IP through the tunnel: {info.Ip} ({info.City}, {info.Country}).");
         else AppendLog("Couldn't check the public IP through the tunnel (ipinfo.io unreachable).");
-        ExitText = info == null ? "Public IP: couldn't check" : $"Public IP {info.Ip}  ·  {string.Join(", ", new[] { info.City, info.Country }.Where(s => !string.IsNullOrEmpty(s)))}";
+        ExitNote = info == null ? (FormattableString)$"Public IP: couldn't check" : $"Public IP {info.Ip}  ·  {string.Join(", ", new[] { info.City, info.Country }.Where(s => !string.IsNullOrEmpty(s)))}";
         if (_stored != null && _session != null)
             try { _session = await _api.GetSessionAsync(_stored.SessionAuthHash); UpdateAccountText(); } catch { }
     }
@@ -469,7 +487,7 @@ public sealed class MainViewModel : Observable, IDisposable
             await minimum;
         }
         finally { ResettingNetwork = false; }
-        Banner = "Tunnel stopped and DNS cache flushed. Your normal connection is back.";
+        Banner = Loc.T("Tunnel stopped and DNS cache flushed. Your normal connection is back.");
         AppendLog("Network reset.");
     }
 
@@ -507,6 +525,7 @@ public sealed class MainViewModel : Observable, IDisposable
         var countries = ServerSort.Comparer<LocationItem>(SortMode, l => l.Name, l => l.BestPing, l => l.Index);
         foreach (var l in Locations) Reorder(l.DataCenters, cities);
         Reorder(Locations, countries);
+        Sorted?.Invoke();
     }
 
     /// <summary>Sorts in place with Move, so the tree keeps its rows (expanded countries, selection) instead of rebuilding.</summary>
@@ -525,24 +544,34 @@ public sealed class MainViewModel : Observable, IDisposable
     void UpdateAccountText()
     {
         if (_session == null) return;
-        PlanText = _session.Unlimited ? "Pro · unlimited" : _session.IsPremium ? "Pro" : "Free";
+        PlanText = Loc.T(_session.Unlimited ? "Pro · unlimited" : _session.IsPremium ? "Pro" : "Free");
         UsageKnown = _session.TrafficUsed >= 0;
         UsageUnlimited = _session.Unlimited;
         if (_session.Unlimited)
         {
             UsageFraction = 0;
-            UsageText = Size(_session.TrafficUsed) + " used";
-            UsageDetail = "No monthly limit";
+            UsageText = Loc.F($"{Size(_session.TrafficUsed)} used");
+            UsageDetail = Loc.T("No monthly limit");
         }
         else
         {
             UsageFraction = _session.TrafficMax > 0 ? Math.Clamp((double)_session.TrafficUsed / _session.TrafficMax, 0, 1) : 0;
-            UsageText = $"{Size(_session.TrafficUsed)} of {Size(_session.TrafficMax)}";
-            UsageDetail = _session.TrafficMax > 0 ? $"{Size(Math.Max(0, _session.TrafficMax - _session.TrafficUsed))} left this month" : "";
+            UsageText = Loc.F($"{Size(_session.TrafficUsed)} of {Size(_session.TrafficMax)}");
+            UsageDetail = _session.TrafficMax > 0 ? Loc.F($"{Size(Math.Max(0, _session.TrafficMax - _session.TrafficUsed))} left this month") : "";
         }
-        AccountText = _session.Unlimited
-            ? $"{_session.Username} · Pro · {Size(_session.TrafficUsed)} used this month (unlimited)"
-            : $"{_session.Username} · {(_session.IsPremium ? "Pro" : "Free")} · {Size(_session.TrafficUsed)} of {Size(_session.TrafficMax)} used this month";
+    }
+
+    /// <summary>Texts bound with {v:Tr} follow by themselves; these are put together here.</summary>
+    void OnLanguageChanged()
+    {
+        SignInError = "";   // written in the old language, and about something already read
+        if (!BannerIsError) Banner = "";
+        foreach (var l in Locations) l.LanguageChanged();
+        UpdateAccountText();
+        ApplySort();        // names sort differently
+        foreach (var p in new[] { nameof(StatusTitle), nameof(ConnectButtonText), nameof(Subtitle), nameof(ResetNetworkLabel), nameof(SortText),
+                     nameof(ServerText), nameof(SwitchToolTip) }) OnPropertyChanged(p);
+        if (ShowLog) RefreshTroubleshoot();
     }
 
     void RestoreSelection()
@@ -558,7 +587,7 @@ public sealed class MainViewModel : Observable, IDisposable
 
     void SaveSelection(int id) => SaveSetting("lastDataCenter", id);
 
-    /// <summary>settings.json: a flat map of small integers (sortMode, lastDataCenter, theme).</summary>
+    /// <summary>settings.json: a flat map of small integers (sortMode, lastDataCenter, theme, language).</summary>
     public static Dictionary<string, int> ReadSettings()
     {
         try
@@ -588,11 +617,11 @@ public sealed class MainViewModel : Observable, IDisposable
 
     static void AppendLog(string line) => AppLog.Write(line);
 
-    void ReportError(string message)
+    void ReportError(FormattableString message)
     {
-        AppendLog("ERROR: " + message);
-        LastError = message;
-        Banner = message;
+        LastError = Loc.English(message);
+        AppendLog("ERROR: " + LastError);
+        Banner = Loc.F(message);
         BannerIsError = true;
     }
 
@@ -607,7 +636,7 @@ public sealed class MainViewModel : Observable, IDisposable
 
     void RefreshTroubleshoot()
     {
-        EngineLogText = EngineLogs(200) is { Length: > 0 } t ? t : "The engine hasn't written a log yet. It starts when you connect.";
+        EngineLogText = EngineLogs(200) is { Length: > 0 } t ? t : Loc.T("The engine hasn't written a log yet. It starts when you connect.");
         DiagnosticsText = BuildDiagnostics();
         if (_engineVersion == null) _ = LoadEngineVersionAsync();
     }
@@ -668,11 +697,11 @@ public sealed class MainViewModel : Observable, IDisposable
         sb.AppendLine($"Windscribe app:    {(Process.GetProcessesByName("Windscribe").Length > 0 ? "RUNNING (conflicts with Access)" : "not running")}");
         sb.AppendLine();
         sb.AppendLine("-- Tunnel --");
-        sb.AppendLine($"Status:            {Status} — {StatusText}");
+        sb.AppendLine($"Status:            {Status} — {Loc.English(StatusNote)}");
         sb.AppendLine($"Target:            {(t.CurrentTarget is { } ct ? $"{ct.LocationName} ({ct.CountryCode}) – {ct.DataCenterName}, data center #{ct.DataCenterId}" : "—")}");
         sb.AppendLine($"Servers:           {(t.ResolvedHosts.Count > 0 ? string.Join(", ", t.ResolvedHosts) : "—")}");
         sb.AppendLine($"Last health check: {(t.LastHealthOk is { } ok ? $"{(ok ? "OK" : "FAILED")} at {Local(t.LastHealthCheckUtc)}" : "—")}");
-        sb.AppendLine($"Public IP:         {(ExitText.Length > 0 ? ExitText : "—")}");
+        sb.AppendLine($"Public IP:         {(ExitNote != null ? Loc.English(ExitNote) : "—")}");
         sb.AppendLine($"Edge double-proxy: {(EdgeWarning ? "YES" : "no")}");
         sb.AppendLine($"Traffic:           {(DownText.Length > 0 ? DownText + "   " + UpText : "—")}");
         sb.AppendLine();
@@ -699,9 +728,9 @@ public sealed class MainViewModel : Observable, IDisposable
         {
             Clipboard.SetText(RedactSecrets(report));
             BannerIsError = false;
-            Banner = "Diagnostics copied to the clipboard, with passwords and session tokens removed. Paste them into your bug report.";
+            Banner = Loc.T("Diagnostics copied to the clipboard, with passwords and session tokens removed. Paste them into your bug report.");
         }
-        catch (Exception ex) { ReportError("Couldn't copy to the clipboard: " + ex.Message); }
+        catch (Exception ex) { ReportError($"Couldn't copy to the clipboard: {ex}"); }
     }
 
     static void Ui(Action a)
@@ -720,5 +749,5 @@ public sealed class MainViewModel : Observable, IDisposable
     /// <summary>For the close prompt.</summary>
     public Task DisconnectAsync() => _tunnel.DisconnectAsync();
 
-    public void Dispose() { _tunnel.Dispose(); _api.Dispose(); }
+    public void Dispose() { Loc.Changed -= OnLanguageChanged; _tunnel.Dispose(); _api.Dispose(); }
 }
